@@ -1,0 +1,1 @@
+"""Mac Automation Hub package."""

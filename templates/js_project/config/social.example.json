@@ -1,0 +1,19 @@
+{
+  "_说明": "多开浏览器(CDP)与 X/Google 账号对接配置。",
+  "chrome_profiles": {
+    "windows_root": "",
+    "base_cdp_port": 9222,
+    "index_offset": 0,
+    "clone_temp_profile": true,
+    "headless": true
+  },
+  "twitter": {
+    "mode": "cookie_http",
+    "use_global_cookies": true,
+    "cookies_file": "x_cookies.txt",
+    "swap_x_twitter_host": true
+  },
+  "google": {
+    "mode": "windows_cdp_only"
+  }
+}

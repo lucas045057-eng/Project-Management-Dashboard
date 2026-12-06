@@ -1,0 +1,17 @@
+# Auto-Factory 权威每日任务排期表 (严格按 UTC 时间调度)
+# 提示：可通过 Web 管理面板、手机中控或 `python 6_管理每日项目.py` 安全增删改。
+timezone: "UTC"
+daily_report_utc: "12:00"
+webhook_url: ""
+
+tasks:
+  - id: "demo_hello"
+    name: "示例演示项目（验证全链路）"
+    enabled: false
+    archived: false
+    type: "python"
+    entry: "projects/demo_hello/main.py"
+    args: "--auto --action daily --range all --workers 1"
+    utc_time: "01:00"
+    timeout_minutes: 10
+    retry: 0

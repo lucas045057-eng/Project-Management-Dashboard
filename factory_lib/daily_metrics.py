@@ -1,0 +1,711 @@
+# -*- coding: utf-8 -*-
+"""
+每日统计日报、分项目日志聚合与安全路径过滤库 (daily_metrics.py)
+============================================================
+严格安全边界：
+1. 日志仅允许访问 `shared/logs/` 根目录及其子目录 `projects/<id>/` 下的 `.log` / `.md` 文件；
+2. 对业务项目 CSV 仅做只读状态/动作次数聚合，绝不读取、存储或输出钱包地址、私钥、代理等敏感列。
+"""
+from __future__ import annotations
+
+import csv
+import re
+import shlex
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping, Optional, Sequence
+
+SAFE_ROOT_LOG_RE = re.compile(r"^[A-Za-z0-9._\-\u4e00-\u9fff]+\.(?:log|md)$")
+SAFE_PROJ_LOG_RE = re.compile(
+    r"^projects/[A-Za-z0-9._\-\u4e00-\u9fff]+/[A-Za-z0-9._\-\u4e00-\u9fff]+\.(?:log|md)$"
+)
+SAFE_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_DATE_IN_NAME_RE = re.compile(r"(\d{4}-\d{2}-\d{2})")
+_TASK_LOG_NAME_RE = re.compile(r"^(?:task|manual)_([A-Za-z0-9._-]+?)_(\d{4}-\d{2}-\d{2}|\d{8}_\d{6})\.log$")
+ERROR_KEYWORDS = ("❌", "⚠️", "ERROR", "Traceback", "异常", "失败", "TIMEOUT")
+_SUMMARY_HINT_WORDS = ("完成", "台账", "汇总", "摘要", "跳过")
+_ZERO_FAIL_RE = re.compile(r"(?:失败\s*[:=：]?\s*0(?!\d)|❌\s*失败\s*0(?!\d))")
+_REAL_EXC_RE = re.compile(r"\b(?:Traceback|Exception|ERROR|TIMEOUT)\b")
+
+_CN_SUCCESS_VALUES = frozenset({"已完成", "完成", "已签到", "已处理", "成功", "SUCCESS", "DONE", "OK", "COMPLETED"})
+_CN_FAILED_VALUES = frozenset({"失败", "异常", "FAILED", "ERROR"})
+_CN_RUNNING_VALUES = frozenset({"进行中", "运行中", "RUNNING"})
+_CN_SKIPPED_VALUES = frozenset({"跳过", "已跳过", "冷却中", "SKIPPED", "SKIP", "COOLDOWN"})
+_INDEX_COLUMN_CANDIDATES = ("序号", "Index", "index", "ID", "id", "#")
+
+
+class IndexRangeFilter:
+    """轻量 O(k) 区间范围过滤器，用于按 `--range` 参数筛选 CSV 统计行（支持任意大范围无内存膨胀）。"""
+
+    def __init__(self, spans: Sequence[tuple[int, int]]) -> None:
+        self.spans: tuple[tuple[int, int], ...] = tuple((int(a), int(b)) for a, b in spans if a <= b)
+
+    def contains(self, idx: int) -> bool:
+        return any(lo <= idx <= hi for lo, hi in self.spans)
+
+    def expected_count(self) -> int:
+        if not self.spans:
+            return 0
+        merged: list[list[int]] = []
+        for lo, hi in sorted(self.spans):
+            if not merged or lo > merged[-1][1] + 1:
+                merged.append([lo, hi])
+            else:
+                merged[-1][1] = max(merged[-1][1], hi)
+        return sum(hi - lo + 1 for lo, hi in merged)
+
+
+def parse_range_filter_from_args(args_str: str) -> Optional[IndexRangeFilter]:
+    """从任务启动参数中解析 `--range`（如 `--range 1-110`、`--range=1-50,60-80`）；`all` 或未指定返回 None。"""
+    raw = str(args_str or "").strip()
+    if not raw:
+        return None
+    try:
+        tokens = shlex.split(raw)
+    except ValueError:
+        tokens = raw.split()
+
+    range_val: Optional[str] = None
+    for i, tok in enumerate(tokens):
+        if tok == "--range" and i + 1 < len(tokens):
+            range_val = tokens[i + 1].strip()
+        elif tok.startswith("--range="):
+            range_val = tok.split("=", 1)[1].strip()
+
+    if not range_val or range_val.lower() == "all":
+        return None
+
+    spans: list[tuple[int, int]] = []
+    for part in range_val.replace("，", ",").split(","):
+        seg = part.strip()
+        if not seg:
+            continue
+        if "-" in seg:
+            lo_s, hi_s = seg.split("-", 1)
+            if lo_s.strip().isdigit() and hi_s.strip().isdigit():
+                lo, hi = int(lo_s.strip()), int(hi_s.strip())
+                if lo >= 1 and hi >= lo:
+                    spans.append((lo, hi))
+        elif seg.isdigit():
+            val = int(seg)
+            if val >= 1:
+                spans.append((val, val))
+
+    return IndexRangeFilter(spans) if spans else None
+
+
+def _is_real_error_line(line: str) -> bool:
+    """判断日志行是否为真实报错/告警，过滤掉含“失败 0”的正常汇总行。"""
+    if not any(kw in line for kw in ERROR_KEYWORDS):
+        return False
+    if _REAL_EXC_RE.search(line):
+        return True
+    if _ZERO_FAIL_RE.search(line) and any(w in line for w in _SUMMARY_HINT_WORDS):
+        return False
+    return True
+
+
+def validate_log_rel_path(rel_path: str) -> str:
+    """严格校验日志相对路径，仅允许系统根目录日志或 `projects/<id>/<file>`，阻止路径穿越。"""
+    cleaned = str(rel_path or "").strip()
+    if not cleaned or "\\" in cleaned or cleaned.startswith("/"):
+        raise ValueError(f"非法日志路径: {rel_path!r}")
+    if ".." in cleaned.split("/"):
+        raise ValueError(f"禁止路径穿越: {rel_path!r}")
+    if SAFE_ROOT_LOG_RE.fullmatch(cleaned) or SAFE_PROJ_LOG_RE.fullmatch(cleaned):
+        return cleaned
+    raise ValueError(f"不被允许的日志路径或扩展名: {rel_path!r}")
+
+
+def filter_log_content(content: str, level: str = "all", query: str = "", limit: int = 120) -> str:
+    """按级别（全部 / 仅报错与警告）及关键字过滤日志文本并返回末尾 limit 行。"""
+    lines = str(content or "").splitlines()
+    if str(level or "all").strip().lower() == "errors":
+        lines = [ln for ln in lines if any(kw in ln for kw in ERROR_KEYWORDS)]
+    q = str(query or "").strip().lower()
+    if q:
+        lines = [ln for ln in lines if q in ln.lower()]
+    bounded = max(1, min(int(limit), 500))
+    return "\n".join(lines[-bounded:])
+
+
+def _extract_date_from_name(name: str) -> str:
+    m = _DATE_IN_NAME_RE.search(name)
+    if m:
+        return m.group(1)
+    m2 = re.search(r"_(\d{4})(\d{2})(\d{2})_", name)
+    if m2:
+        return f"{m2.group(1)}-{m2.group(2)}-{m2.group(3)}"
+    return ""
+
+
+def _make_log_entry(path: Path, rel_posix: str) -> dict[str, Any]:
+    st = path.stat()
+    return {
+        "file": path.name,
+        "rel_path": rel_posix,
+        "date": _extract_date_from_name(path.name),
+        "size_bytes": int(st.st_size),
+        "mtime": float(st.st_mtime),
+    }
+
+
+def list_grouped_logs(logs_dir: Path, task_ids: Sequence[str] = ()) -> dict[str, Any]:
+    """扫描日志目录，返回按项目 ID 分组的专属日志、系统日志及平铺兼容清单。"""
+    logs_dir = Path(logs_dir)
+    project_logs: dict[str, list[dict[str, Any]]] = {str(tid): [] for tid in task_ids if str(tid).strip()}
+    system_logs: list[dict[str, Any]] = []
+    all_entries: list[dict[str, Any]] = []
+
+    if not logs_dir.is_dir():
+        return {"project_logs": project_logs, "system_logs": system_logs, "log_files": []}
+
+    # 1. 新隔离目录：shared/logs/projects/<tid>/*.log|*.md
+    proj_root = logs_dir / "projects"
+    if proj_root.is_dir():
+        for pdir in sorted(proj_root.iterdir()):
+            if not pdir.is_dir():
+                continue
+            tid = pdir.name
+            for f in pdir.iterdir():
+                if not f.is_file():
+                    continue
+                rel = f"projects/{tid}/{f.name}"
+                if not SAFE_PROJ_LOG_RE.fullmatch(rel):
+                    continue
+                entry = _make_log_entry(f, rel)
+                project_logs.setdefault(tid, []).append(entry)
+                all_entries.append(entry)
+
+    # 2. 根目录日志与兼容识别旧 task_<tid>_* / manual_<tid>_*
+    known_ids = sorted(project_logs.keys(), key=len, reverse=True)
+    for f in logs_dir.iterdir():
+        if not f.is_file() or not SAFE_ROOT_LOG_RE.fullmatch(f.name):
+            continue
+        entry = _make_log_entry(f, f.name)
+        all_entries.append(entry)
+
+        matched_tid = ""
+        for tid in known_ids:
+            if f.name.startswith(f"task_{tid}_") or f.name.startswith(f"manual_{tid}_"):
+                matched_tid = tid
+                break
+        if not matched_tid:
+            m = _TASK_LOG_NAME_RE.match(f.name)
+            if m:
+                matched_tid = m.group(1)
+
+        if matched_tid:
+            project_logs.setdefault(matched_tid, []).append(entry)
+        else:
+            system_logs.append(entry)
+
+    for tid in project_logs:
+        project_logs[tid].sort(key=lambda e: (e["mtime"], e["rel_path"]), reverse=True)
+    system_logs.sort(key=lambda e: (e["mtime"], e["rel_path"]), reverse=True)
+    all_entries.sort(key=lambda e: (e["mtime"], e["rel_path"]), reverse=True)
+
+    return {
+        "project_logs": project_logs,
+        "system_logs": system_logs,
+        "log_files": [e["rel_path"] for e in all_entries[:40]],
+    }
+
+
+def _classify_english_status(row: Mapping[str, Any], check_date: str, *, strict_date: bool) -> str:
+    skip_reason = str(row.get("SkipReason") or "").strip()
+    if skip_reason:
+        return "skipped"
+    cooldown = str(row.get("CooldownUntilUTC") or "").strip()[:10]
+    if cooldown and check_date and check_date <= cooldown:
+        return "skipped"
+
+    st = str(row.get("Status") or "").strip().upper()
+    if not st:
+        return "pending"
+    if strict_date and check_date:
+        if st in (f"DONE_{check_date}", f"SUCCESS_{check_date}", "DONE", "SUCCESS"):
+            return "success"
+        if st in (f"FAILED_{check_date}", "FAILED"):
+            return "failed"
+        if st in (f"SKIPPED_{check_date}", "SKIPPED"):
+            return "skipped"
+        if st == "RUNNING":
+            return "running"
+        return "pending"
+
+    if st.startswith(("DONE_", "SUCCESS_")) or st in ("DONE", "SUCCESS"):
+        return "success"
+    if st.startswith("FAILED_") or st == "FAILED":
+        return "failed"
+    if st.startswith("SKIPPED_") or st == "SKIPPED":
+        return "skipped"
+    if st == "RUNNING":
+        return "running"
+    return "pending"
+
+
+def summarize_project_csv(
+    csv_path: Path,
+    target_date: Optional[str] = None,
+    *,
+    range_filter: Optional[IndexRangeFilter] = None,
+) -> Optional[dict[str, Any]]:
+    """只读聚合项目每日 CSV 台账或标准 accounts.csv 进度与动作次数（绝不返回地址或敏感列）。
+
+    当提供 `range_filter`（源自 `projects.yaml` 的 `--range` 参数）时，仅统计配置范围内的账号行，
+    防止将未启用范围的钱包误计入分母导致完成率失真。
+    """
+    csv_path = Path(csv_path)
+    if not csv_path.is_file():
+        return None
+
+    total = 0
+    raw_total = 0
+    success = 0
+    failed = 0
+    running = 0
+    pending = 0
+    skipped = 0
+    points_total = 0
+    invites_total = 0
+    actions = {"发币": 0, "买入": 0, "卖出": 0, "清仓": 0}
+    check_date = str(target_date or datetime.now(timezone.utc).strftime("%Y-%m-%d")).strip()
+
+    try:
+        with open(csv_path, encoding="utf-8-sig", newline="", errors="replace") as fp:
+            reader = csv.DictReader(fp)
+            fields = set(reader.fieldnames or [])
+            has_cn_status = "状态" in fields
+            has_en_status = ("Status" in fields) or ("CooldownUntilUTC" in fields) or ("SkipReason" in fields)
+            idx_col = next((c for c in _INDEX_COLUMN_CANDIDATES if c in fields), None)
+
+            for row_no, row in enumerate(reader, start=1):
+                raw_total += 1
+                if range_filter is not None:
+                    row_idx = row_no
+                    if idx_col is not None:
+                        raw_idx = str(row.get(idx_col) or "").strip()
+                        if raw_idx.isdigit():
+                            row_idx = int(raw_idx)
+                    if not range_filter.contains(row_idx):
+                        continue
+
+                total += 1
+                if has_cn_status or not has_en_status:
+                    st = str(row.get("状态") or "").strip()
+                    st_up = st.upper()
+                    if st in _CN_SUCCESS_VALUES or st_up in _CN_SUCCESS_VALUES:
+                        success += 1
+                    elif st in _CN_FAILED_VALUES or st_up in _CN_FAILED_VALUES:
+                        failed += 1
+                    elif st in _CN_RUNNING_VALUES or st_up in _CN_RUNNING_VALUES:
+                        running += 1
+                    elif st in _CN_SKIPPED_VALUES or st_up in _CN_SKIPPED_VALUES:
+                        skipped += 1
+                    else:
+                        pending += 1
+                else:
+                    bucket = _classify_english_status(row, check_date, strict_date=bool(target_date))
+                    if bucket == "success":
+                        success += 1
+                    elif bucket == "failed":
+                        failed += 1
+                    elif bucket == "running":
+                        running += 1
+                    elif bucket == "skipped":
+                        skipped += 1
+                    else:
+                        pending += 1
+
+                for col in actions:
+                    raw_val = str(row.get(col) or "").strip()
+                    if raw_val:
+                        try:
+                            actions[col] += max(0, int(raw_val))
+                        except ValueError:
+                            pass
+
+                for p_col in ("积分", "Points"):
+                    if p_col in fields:
+                        p_raw = str(row.get(p_col) or "").strip()
+                        if p_raw:
+                            try:
+                                points_total += max(0, int(float(p_raw)))
+                                break
+                            except ValueError:
+                                pass
+
+                for i_col in ("今日邀请数", "邀请人数", "InviteCount", "InviteTodayCount"):
+                    if i_col in fields:
+                        i_raw = str(row.get(i_col) or "").strip()
+                        if i_raw:
+                            try:
+                                invites_total += max(0, int(float(i_raw)))
+                                break
+                            except ValueError:
+                                pass
+    except Exception:
+        return None
+
+    return {
+        "total": total,
+        "raw_total": raw_total,
+        "success": success,
+        "failed": failed,
+        "running": running,
+        "pending": pending,
+        "skipped": skipped,
+        "points_total": points_total,
+        "invites_total": invites_total,
+        "actions": actions,
+    }
+
+
+def _candidate_task_log_paths(logs_dir: Path, task_id: str, utc_date: str) -> list[Path]:
+    return [
+        logs_dir / "projects" / task_id / f"{utc_date}.log",
+        logs_dir / f"task_{task_id}_{utc_date}.log",
+    ]
+
+
+def count_launches_from_logs(logs_dir: Path, task_id: str, utc_date: str) -> int:
+    """从项目日志统计当日 `启动任务 <id>` 触发次数（兼容旧日志）。"""
+    marker = f"启动任务 {task_id}"
+    count = 0
+    for p in _candidate_task_log_paths(Path(logs_dir), task_id, utc_date):
+        if not p.is_file():
+            continue
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace")
+            count += text.count(marker)
+        except Exception:
+            pass
+    return count
+
+
+def extract_recent_errors(logs_dir: Path, task_id: str, utc_date: str, limit: int = 3) -> list[str]:
+    """提取指定项目当日日志中最近几条报错或告警摘要。"""
+    collected: list[str] = []
+    for p in _candidate_task_log_paths(Path(logs_dir), task_id, utc_date):
+        if not p.is_file():
+            continue
+        try:
+            size = p.stat().st_size
+            with open(p, "rb") as fp:
+                if size > 128 * 1024:
+                    fp.seek(size - 128 * 1024)
+                raw = fp.read()
+            text = raw.decode("utf-8", errors="replace")
+            for ln in text.splitlines():
+                if _is_real_error_line(ln):
+                    collected.append(ln.strip()[:160])
+        except Exception:
+            pass
+    return collected[-max(1, limit) :]
+
+
+def _collect_available_dates(root_dir: Path, logs_dir: Path, today_utc: str) -> list[str]:
+    dates: set[str] = {today_utc}
+    for sub_base in (root_dir / "shared" / "projects", root_dir / "projects"):
+        if sub_base.is_dir():
+            for pdir in sub_base.iterdir():
+                data_dir = pdir / "data"
+                if data_dir.is_dir():
+                    for pattern_dir in (data_dir, data_dir / "daily"):
+                        if pattern_dir.is_dir():
+                            for f in pattern_dir.glob("daily_tasks_*.csv"):
+                                m = _DATE_IN_NAME_RE.search(f.name)
+                                if m:
+                                    dates.add(m.group(1))
+    if logs_dir.is_dir():
+        for f in logs_dir.iterdir():
+            if f.is_file():
+                m = _DATE_IN_NAME_RE.search(f.name)
+                if m:
+                    dates.add(m.group(1))
+        proj_logs_dir = logs_dir / "projects"
+        if proj_logs_dir.is_dir():
+            for pdir in proj_logs_dir.iterdir():
+                if pdir.is_dir():
+                    for f in pdir.glob("*.log"):
+                        m = _DATE_IN_NAME_RE.search(f.name)
+                        if m:
+                            dates.add(m.group(1))
+    return sorted(dates, reverse=True)[:14]
+
+
+def _resolve_logs_and_shared_dirs(root_dir: Path) -> tuple[Path, Path]:
+    root_dir = Path(root_dir)
+    if (root_dir / "shared").is_dir() or (root_dir / "current").exists():
+        shared = root_dir / "shared"
+        logs_dir = shared / "logs"
+    else:
+        shared = root_dir
+        logs_dir = root_dir / "logs"
+    return shared, logs_dir
+
+
+def build_daily_report(
+    root_dir: Path,
+    tasks: Sequence[Mapping[str, Any]],
+    daily_state: Mapping[str, Any],
+    *,
+    utc_date: Optional[str] = None,
+    active_task: Optional[Mapping[str, Any]] = None,
+    active_tasks: Optional[Sequence[Mapping[str, Any]]] = None,
+) -> dict[str, Any]:
+    """生成完整每日统计日报：每项目完成度、成功率、启动次数、动作战果、历史日期及 Markdown 日报。"""
+    root_dir = Path(root_dir)
+    shared_dir, logs_dir = _resolve_logs_and_shared_dirs(root_dir)
+    today_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    target_date = str(utc_date or "").strip() or str(daily_state.get("utc_date") or today_utc)
+    if not SAFE_DATE_RE.fullmatch(target_date):
+        target_date = today_utc
+
+    state_matches_date = str(daily_state.get("utc_date") or "") == target_date
+    runs = daily_state.get("runs", {}) if (state_matches_date and isinstance(daily_state.get("runs"), Mapping)) else {}
+    active_tids: set[str] = set()
+    if target_date == today_utc:
+        if active_tasks:
+            for item in active_tasks:
+                tid_a = str(item.get("task_id") or "").strip()
+                if tid_a:
+                    active_tids.add(tid_a)
+        if active_task:
+            tid_s = str(active_task.get("task_id") or "").strip()
+            if tid_s:
+                active_tids.add(tid_s)
+
+    project_items: list[dict[str, Any]] = []
+    tot_projects = len(tasks)
+    enabled_projects = 0
+    running_projects = 0
+    total_launches = 0
+    acc_total = 0
+    acc_success = 0
+    acc_failed = 0
+    acc_running = 0
+    acc_pending = 0
+    acc_skipped = 0
+    actions_total = {"发币": 0, "买入": 0, "卖出": 0, "清仓": 0}
+
+    for t in tasks:
+        tid = str(t.get("id") or "").strip()
+        if not tid:
+            continue
+        tname = str(t.get("name") or tid)
+        archived = bool(t.get("archived", False))
+        enabled = bool(t.get("enabled", True)) and not archived
+        if enabled:
+            enabled_projects += 1
+
+        run_info = runs.get(tid) if isinstance(runs.get(tid), Mapping) else {}
+        is_active_now = tid in active_tids
+        range_filter = parse_range_filter_from_args(str(t.get("args") or ""))
+
+        # 查找业务台账 CSV（优先日切表，其次 V2 按日目录，最后回退单表 accounts.csv）
+        csv_stats: Optional[dict[str, Any]] = None
+        for cand_csv in (
+            shared_dir / "projects" / tid / "data" / "daily" / f"daily_tasks_{target_date}.csv",
+            shared_dir / "projects" / tid / "data" / f"daily_tasks_{target_date}.csv",
+            root_dir / "projects" / tid / "data" / "daily" / f"daily_tasks_{target_date}.csv",
+            root_dir / "projects" / tid / "data" / f"daily_tasks_{target_date}.csv",
+            shared_dir / "projects" / tid / "data" / "accounts.csv",
+            root_dir / "projects" / tid / "data" / "accounts.csv",
+        ):
+            if cand_csv.is_file():
+                csv_stats = summarize_project_csv(cand_csv, target_date=target_date, range_filter=range_filter)
+                if csv_stats is not None:
+                    break
+
+        if csv_stats is not None:
+            p_total = csv_stats["total"]
+            p_success = csv_stats["success"]
+            p_failed = csv_stats["failed"]
+            p_running = csv_stats["running"]
+            p_pending = csv_stats["pending"]
+            p_skipped = csv_stats["skipped"]
+            p_points = csv_stats.get("points_total", 0)
+            p_invites = csv_stats.get("invites_total", 0)
+            p_actions = csv_stats["actions"]
+        else:
+            sm = run_info.get("summary") if isinstance(run_info.get("summary"), Mapping) else {}
+            p_total = int(sm.get("total") or 0)
+            p_success = int(sm.get("success") or 0)
+            p_failed = int(sm.get("failed") or 0)
+            p_skipped = int(sm.get("skipped") or 0)
+            p_running = 0
+            p_pending = max(0, p_total - p_success - p_failed - p_skipped)
+            p_points = 0
+            p_invites = 0
+            p_actions = {"发币": 0, "买入": 0, "卖出": 0, "清仓": 0}
+
+        # 有效完成数 = 本日新增成功 + 当日已完成跳过（如 UTC 当日已签到的账号）
+        p_done = p_success + p_skipped
+        comp_rate = round(p_done / p_total * 100, 1) if p_total > 0 else None
+        attempted = p_done + p_failed
+        succ_rate = round(p_done / attempted * 100, 1) if attempted > 0 else None
+
+        log_launches = count_launches_from_logs(logs_dir, tid, target_date)
+        state_launches = int(run_info.get("launch_count") or (1 if run_info else 0)) if state_matches_date else 0
+        launch_count = max(log_launches, state_launches)
+        launch_history = list(run_info.get("launch_history") or []) if state_matches_date else []
+
+        raw_status = str(run_info.get("status") or "").strip().upper() if run_info else ""
+        # 若进程已不在真实活跃列表，绝不沿用 daily_state 中残留的 RUNNING
+        if raw_status == "RUNNING" and not is_active_now:
+            raw_status = ""
+
+        if is_active_now:
+            status = "RUNNING"
+        elif archived:
+            status = "ARCHIVED"
+        elif not enabled and launch_count == 0 and p_done == 0 and p_failed == 0:
+            status = "PAUSED"
+        elif raw_status == "TIMEOUT":
+            status = "TIMEOUT"
+        elif p_total > 0:
+            if p_done == 0 and p_failed == 0:
+                if raw_status in ("FAILED", "TIMEOUT", "STOPPED", "ERROR"):
+                    status = raw_status
+                else:
+                    status = "PENDING"
+            elif p_failed == 0 and p_pending == 0 and p_running == 0:
+                status = "SUCCESS"
+            elif p_failed > 0 and p_done > 0:
+                status = "PARTIAL"
+            elif p_failed > 0 and p_done == 0:
+                status = "FAILED"
+            else:
+                status = raw_status if raw_status in ("SUCCESS", "PARTIAL", "FAILED") else "PARTIAL"
+        elif raw_status:
+            status = raw_status
+        elif not enabled:
+            status = "PAUSED"
+        else:
+            status = "PENDING"
+
+        if status == "RUNNING":
+            running_projects += 1
+
+        recent_errors = extract_recent_errors(logs_dir, tid, target_date, limit=3)
+
+        # 生成单项目简洁业务战果摘要（兼顾交易类项目的动作次数与签到/积分/拉新类项目的积分和邀请数）
+        fruit_parts: list[str] = []
+        for ak, av in p_actions.items():
+            if av > 0:
+                fruit_parts.append(f"{ak} {av}")
+        if p_points > 0:
+            fruit_parts.append(f"积分 {p_points:,}")
+        if p_invites > 0:
+            fruit_parts.append(f"邀请 {p_invites}")
+        if not fruit_parts and p_total > 0:
+            if p_skipped > 0:
+                fruit_parts.append(f"新增 {p_success} · 跳过 {p_skipped}")
+            elif p_done > 0:
+                fruit_parts.append(f"已完成 {p_done}/{p_total} 号")
+        fruit_summary = " · ".join(fruit_parts) if fruit_parts else ("待执行" if status == "PENDING" else "")
+
+        project_items.append({
+            "id": tid,
+            "name": tname,
+            "status": status,
+            "enabled": enabled,
+            "archived": archived,
+            "utc_time": str(t.get("utc_time") or ""),
+            "total": p_total,
+            "success": p_success,
+            "effective_done": p_done,
+            "failed": p_failed,
+            "running": p_running,
+            "pending": p_pending,
+            "skipped": p_skipped,
+            "points_total": p_points,
+            "invites_total": p_invites,
+            "fruit_summary": fruit_summary,
+            "completion_rate": comp_rate,
+            "success_rate": succ_rate,
+            "launch_count": launch_count,
+            "launch_history": launch_history,
+            "actions": p_actions,
+            "elapsed_sec": run_info.get("elapsed_sec") if run_info else None,
+            "last_utc_time": str(run_info.get("utc_time") or "") if run_info else "",
+            "recent_errors": recent_errors,
+        })
+
+        total_launches += launch_count
+        # 已暂停/归档且今日从未运行过的项目不计入全局今日进度分母，避免拉低整体完成率
+        if enabled or launch_count > 0 or p_done > 0 or p_failed > 0 or is_active_now:
+            acc_total += p_total
+            acc_success += p_success
+            acc_failed += p_failed
+            acc_running += p_running
+            acc_pending += p_pending
+            acc_skipped += p_skipped
+        for k in actions_total:
+            actions_total[k] += p_actions.get(k, 0)
+
+    acc_done = acc_success + acc_skipped
+    overall_completion = round(acc_done / acc_total * 100, 1) if acc_total > 0 else None
+    overall_attempted = acc_done + acc_failed
+    overall_success = round(acc_done / overall_attempted * 100, 1) if overall_attempted > 0 else None
+
+    available_dates = _collect_available_dates(root_dir, logs_dir, today_utc)
+    if target_date not in available_dates:
+        available_dates = sorted({target_date, *available_dates}, reverse=True)[:14]
+
+    summary = {
+        "total_projects": tot_projects,
+        "enabled_projects": enabled_projects,
+        "running_projects": running_projects,
+        "total_launches": total_launches,
+        "accounts_total": acc_total,
+        "accounts_success": acc_success,
+        "accounts_failed": acc_failed,
+        "accounts_running": acc_running,
+        "accounts_pending": acc_pending,
+        "accounts_skipped": acc_skipped,
+        "overall_completion_rate": overall_completion,
+        "overall_success_rate": overall_success,
+        "actions_summary": actions_total,
+    }
+
+    markdown_report = _render_markdown_summary(target_date, summary, project_items)
+    return {
+        "utc_date": target_date,
+        "summary": summary,
+        "projects": project_items,
+        "available_dates": available_dates,
+        "markdown_report": markdown_report,
+    }
+
+
+def _render_markdown_summary(target_date: str, summary: dict[str, Any], items: list[dict[str, Any]]) -> str:
+    comp_txt = f"{summary['overall_completion_rate']}%" if summary["overall_completion_rate"] is not None else "-"
+    succ_txt = f"{summary['overall_success_rate']}%" if summary["overall_success_rate"] is not None else "-"
+    lines = [
+        f"# 📊 Auto-Factory 每日运行统计日报 ({target_date} UTC)",
+        "",
+        f"- **总进度**：`{summary['accounts_success']} / {summary['accounts_total']}`（完成率 `{comp_txt}` · 执行成功率 `{succ_txt}` · 失败 `{summary['accounts_failed']}` · 进行中 `{summary['accounts_running']}`）",
+        f"- **项目与启动**：共 `{summary['total_projects']}` 个项目（启用 `{summary['enabled_projects']}` · 运行中 `{summary['running_projects']}`）· 今日累计启动 `{summary['total_launches']}` 次",
+    ]
+    acts = summary.get("actions_summary") or {}
+    act_parts = [f"{k} {v}" for k, v in acts.items() if v > 0]
+    if act_parts:
+        lines.append(f"- **业务成果汇总**：{' / '.join(act_parts)}")
+    lines.extend([
+        "",
+        "| 项目 | 状态 | 完成 / 总数 | 完成率 | 成功率 | 启动次数 | 耗时 |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+    ])
+    for it in items:
+        progress = f"{it['success']} / {it['total']}" if it["total"] > 0 else "-"
+        c_str = f"{it['completion_rate']}%" if it["completion_rate"] is not None else "-"
+        s_str = f"{it['success_rate']}%" if it["success_rate"] is not None else "-"
+        el_str = f"{it['elapsed_sec']}s" if it["elapsed_sec"] is not None else "-"
+        lines.append(
+            f"| `{it['id']}` ({it['name']}) | {it['status']} | {progress} | {c_str} | {s_str} | {it['launch_count']} 次 | {el_str} |"
+        )
+    return "\n".join(lines) + "\n"

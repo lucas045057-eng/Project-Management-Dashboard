@@ -1,0 +1,87 @@
+name: Auto-Factory CI (防泄露门禁与跨平台单元测试)
+
+on:
+  pull_request:
+    branches: ["main"]
+  push:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  security-and-lint:
+    name: 安全防泄露审计与语法校验
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout 代码
+        uses: actions/checkout@v4
+
+      - name: 设置 Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: 运行零泄露红线、换行符规范与文档断链审计
+        run: python scripts/ci_security_audit.py
+
+      - name: 全仓 Python 语法编译检查
+        run: python -m compileall -q .
+
+  unit-tests:
+    name: 跨平台单元测试 (${{ matrix.os }})
+    needs: security-and-lint
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout 代码
+        uses: actions/checkout@v4
+        with:
+          # 保持仓库内既有换行符（防止 GitHub Actions Windows runner 把 .sh 自动转成 CRLF）
+          lfs: false
+
+      - name: 配置 Git 保留原生换行符
+        if: runner.os == 'Windows'
+        run: |
+          git config core.autocrlf false
+          git checkout -- .
+
+      - name: 设置 Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: 设置 Node.js 22 (验证 JS 模板与前端语法)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: 安装测试与中控依赖
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install -r hub/requirements.txt
+          python -m pip install eth-account pytest pytest-asyncio
+
+      - name: 运行工厂主测试套件 (unittest)
+        env:
+          PYTHONUTF8: "1"
+        run: python -m unittest discover -s tests -v
+
+      - name: 运行内置演示项目单测 (demo_hello)
+        env:
+          PYTHONUTF8: "1"
+        run: python -m unittest discover -s projects/demo_hello/test -v
+
+      - name: 运行跨平台手机中控单测 (hub pytest)
+        working-directory: hub
+        env:
+          PYTHONUTF8: "1"
+        run: python -m pytest -v tests/test_hub.py

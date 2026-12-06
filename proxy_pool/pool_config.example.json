@@ -1,0 +1,34 @@
+{
+  "_说明": "独立脚本代理池配置文件示例（实际文件放本机私有目录 ~/.autofactory_pool/pool_config.json 或 ~/.config/autofactory_pool/pool_config.json，严禁提交到 Git）",
+  "sources": [
+    {
+      "name": "cheap_airport_1",
+      "prefix": "B | ",
+      "enabled": true,
+      "subscription_url": "https://你的便宜脚本机场订阅链接",
+      "local_yaml_fallback": ""
+    }
+  ],
+  "port_start": 7000,
+  "port_end": 7195,
+  "desktop_clash_port": 7897,
+  "controller": "127.0.0.1:19097",
+  "controller_secret": "",
+  "tunnels": [
+    {
+      "name": "resi-us-3010",
+      "listen_port": 23010,
+      "target": "us.example-resi.com:3010"
+    },
+    {
+      "name": "resi-sg-3010",
+      "listen_port": 23011,
+      "target": "sg.example-resi.com:3010"
+    }
+  ],
+  "live_ports_output": "/path/to/auto-factory/live_clash_ports.json",
+  "port_map_output": "/path/to/auto-factory/port_map.json",
+  "probe_url": "http://www.gstatic.com/generate_204",
+  "probe_timeout": 4.5,
+  "probe_workers": 24
+}

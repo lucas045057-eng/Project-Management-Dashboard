@@ -1,0 +1,2 @@
+# 按账号/目录编号 1..N 严格对齐；项目未放此文件时可继承全局 defaults/x_cookies.txt。
+auth_token=在此填入; ct0=在此填入

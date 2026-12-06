@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>Auto-Factory Mac 只读监控台</title>
+  <style>
+    :root {
+      --bg: #0b111b;
+      --card: #121b2b;
+      --card2: #172236;
+      --border: #24324b;
+      --text: #e6edf7;
+      --muted: #8ea0bb;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --yellow: #f59e0b;
+      --red: #ef4444;
+      --purple: #a78bfa;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 14px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: radial-gradient(circle at top right, #13223a 0%, var(--bg) 55%);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1140px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .topbar {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px 16px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .brand h1 { margin: 0; font-size: 18px; font-weight: 700; }
+    .badge-ro {
+      font-size: 11px; padding: 2px 8px; border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14); color: var(--accent); border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+    .meta-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+    .btn {
+      background: var(--card2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 6px 12px; font-size: 12px; cursor: pointer; font-weight: 500;
+    }
+    .btn:hover { border-color: var(--accent); color: #fff; }
+    .btn.primary { background: #0284c7; border-color: #38bdf8; color: #fff; }
+    .btn.active { background: rgba(56, 189, 248, 0.18); border-color: var(--accent); color: var(--accent); }
+    .btn.err-active { background: rgba(239, 68, 68, 0.22); border-color: var(--red); color: #fca5a5; }
+    .btn-sm { padding: 4px 9px; font-size: 11px; }
+
+    .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 860px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 480px) { body { padding: 10px; } .grid { grid-template-columns: 1fr; } }
+    .stat-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .stat-label { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
+    .stat-val { font-size: 17px; font-weight: 700; word-break: break-word; }
+    .stat-sub { font-size: 11px; color: var(--muted); }
+    .pulse-card { border-color: rgba(34, 197, 94, 0.5); background: linear-gradient(135deg, rgba(34,197,94,0.12), var(--card)); cursor: pointer; }
+    .dot {
+      display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px;
+      background: var(--green); box-shadow: 0 0 8px var(--green); animation: pulse 1.5s infinite;
+    }
+    .dot.idle { background: var(--muted); box-shadow: none; animation: none; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+    .pbar { width: 100%; height: 6px; border-radius: 999px; background: #0a101a; border: 1px solid var(--border); overflow: hidden; }
+    .pbar-fill { height: 100%; background: linear-gradient(90deg, #38bdf8, #22c55e); border-radius: 999px; transition: width 0.3s; }
+
+    .section {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px;
+    }
+    .sec-head {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px;
+    }
+    .sec-title { font-size: 15px; font-weight: 600; margin: 0; }
+    .tl-scale {
+      display: flex; justify-content: space-between; font-size: 11px; color: var(--muted);
+      padding: 0 2px 4px; font-family: var(--mono);
+    }
+    .tl-track {
+      position: relative; background: #0d1522; border: 1px solid var(--border);
+      border-radius: 10px; min-height: 54px; padding: 8px 0; overflow: hidden;
+    }
+    .tl-grid-line { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,0.05); pointer-events: none; }
+    .tl-report-line { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px dashed var(--yellow); z-index: 2; pointer-events: none; }
+    .tl-report-tag {
+      position: absolute; top: 2px; font-size: 10px; color: var(--yellow); background: rgba(11,17,27,0.85);
+      padding: 1px 4px; border-radius: 4px; transform: translateX(-50%); white-space: nowrap;
+    }
+    .tl-row { position: relative; height: 26px; margin: 4px 0; }
+    .tl-bar {
+      position: absolute; top: 2px; height: 22px; border-radius: 6px; padding: 0 8px;
+      font-size: 11px; font-weight: 600; color: #08101c; display: flex; align-items: center;
+      overflow: hidden; white-space: nowrap; text-overflow: ellipsis; box-shadow: 0 2px 6px rgba(0,0,0,0.35);
+    }
+    .tl-legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+
+    .task-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; }
+    .task-card {
+      background: var(--card2); border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+      display: flex; flex-direction: column; gap: 7px; cursor: pointer; transition: border-color 0.15s;
+    }
+    .task-card:hover { border-color: var(--accent); }
+    .task-card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(56,189,248,0.4); }
+    .task-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .task-name { font-weight: 600; font-size: 14px; }
+    .task-id { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+    .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; font-weight: 600; }
+    .pill.ok { background: rgba(34,197,94,0.16); color: #4ade80; }
+    .pill.run { background: rgba(56,189,248,0.18); color: #38bdf8; }
+    .pill.fail { background: rgba(239,68,68,0.16); color: #f87171; }
+    .pill.wait { background: rgba(142,160,187,0.14); color: var(--muted); }
+    .task-kv { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .err-line { font-size: 11px; color: #fca5a5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .log-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .log-tab {
+      background: #0d1522; color: var(--muted); border: 1px solid var(--border);
+      border-radius: 999px; padding: 5px 11px; font-size: 12px; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 5px;
+    }
+    .log-tab.active { background: rgba(56,189,248,0.18); border-color: var(--accent); color: #fff; font-weight: 600; }
+    .log-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+    select, input {
+      background: var(--card2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 6px 10px; font-size: 12px; max-width: 100%; outline: none;
+    }
+    pre.log-box {
+      margin: 0; padding: 12px; background: #070b12; border: 1px solid var(--border);
+      border-radius: 10px; font-family: var(--mono); font-size: 12px; line-height: 1.45;
+      color: #cfe0f5; max-height: 390px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+    }
+    .toast-box {
+      position: fixed; right: 14px; bottom: 14px; z-index: 80;
+    }
+    .toast {
+      background: #102a1b; border: 1px solid var(--green); color: #bbf7d0; padding: 9px 13px;
+      border-radius: 10px; font-size: 12px; box-shadow: 0 8px 20px rgba(0,0,0,0.45);
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand">
+      <h1>🍎 Auto-Factory Mac 监控页</h1>
+      <span class="badge-ro">局域网只读</span>
+    </div>
+    <div class="meta-row">
+      <span id="clockText">加载时间中...</span>
+      <select id="reportDateSel" onchange="onReportDateChange()"></select>
+      <button class="btn primary" onclick="copyDailyMarkdown()">📋 复制日报</button>
+      <button class="btn" onclick="refreshAll()">🔄 刷新</button>
+    </div>
+  </div>
+
+  <!-- 顶部统计日报 + 设备健康卡片 -->
+  <div class="grid">
+    <div class="stat-card" id="activeCard" onclick="focusActiveTaskLog()">
+      <div class="stat-label"><span>当前执行与设备</span><span id="macArchBadge" class="sub-muted">-</span></div>
+      <div class="stat-val" id="activeStateText">检测中...</div>
+      <div class="stat-sub" id="activeSubText">-</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label"><span>今日完成度与成功率</span><span id="kpiRatePill" class="pill ok">-</span></div>
+      <div class="stat-val" id="kpiProgVal">- / -</div>
+      <div class="pbar"><div class="pbar-fill" id="kpiProgBar" style="width:0%"></div></div>
+      <div class="stat-sub" id="kpiProgSub">-</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label"><span>今日启动与业务成果</span><span id="kpiLaunchPill" class="sub-muted">- 次</span></div>
+      <div class="stat-val" id="kpiActionsVal" style="font-size:15px;">-</div>
+      <div class="stat-sub" id="kpiActionsSub">-</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label"><span>磁盘与守护健康</span><span id="healthPill" class="pill ok">正常</span></div>
+      <div class="stat-val" id="diskVal">- GB 可用</div>
+      <div class="stat-sub" id="healthSub">-</div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="sec-head">
+      <h2 class="sec-title">🕒 24 小时错峰排期时间轴</h2>
+      <div style="display:flex;gap:6px;">
+        <button class="btn active" id="tzBjBtn" onclick="setTzMode('bj')">北京时间 (UTC+8)</button>
+        <button class="btn" id="tzUtcBtn" onclick="setTzMode('utc')">UTC 时间</button>
+      </div>
+    </div>
+    <div class="tl-scale" id="tlScale"></div>
+    <div class="tl-track" id="tlTrack"></div>
+    <div class="tl-legend" id="tlLegend"></div>
+  </div>
+
+  <div class="section">
+    <div class="sec-head">
+      <h2 class="sec-title" id="boardTitle">📊 今日项目运行看板（点击卡片直达对应日志）</h2>
+    </div>
+    <div class="task-list" id="taskList"></div>
+  </div>
+
+  <div class="section" id="logSection">
+    <div class="sec-head">
+      <div>
+        <h2 class="sec-title">📜 实时日志查看器（按项目分组）</h2>
+        <div class="stat-sub" id="logFileMeta">-</div>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <button class="btn active" id="autoLogBtn" onclick="toggleAutoLog()">⏱️ 自动刷新 (3s)</button>
+        <button class="btn" onclick="scrollLogBottom()">⬇️ 到底部</button>
+      </div>
+    </div>
+    <div class="log-tabs" id="logTabs"></div>
+    <div class="log-controls">
+      <select id="logFileSelect" onchange="onLogFileChanged()" style="min-width:200px;flex:1;"></select>
+      <button class="btn active" id="lvlAllBtn" onclick="setLogLevel('all')">全部</button>
+      <button class="btn" id="lvlErrBtn" onclick="setLogLevel('errors')">🔴 仅看报错</button>
+      <input id="logSearchInput" placeholder="搜索关键字..." oninput="onLogQueryInput()" style="min-width:140px;flex:1;" />
+      <select id="logLinesSelect" onchange="loadLogTail(true)">
+        <option value="120" selected>120 行</option>
+        <option value="300">300 行</option>
+        <option value="500">500 行</option>
+      </select>
+    </div>
+    <pre class="log-box" id="logBox">正在加载日志...</pre>
+  </div>
+</div>
+<div class="toast-box" id="toastBox"></div>
+
+<script>
+  const COLORS = ["#38bdf8", "#34d399", "#fbbf24", "#a78bfa", "#f472b6", "#fb7185", "#2dd4bf", "#60a5fa"];
+  let tzMode = "bj";
+  let latestOverview = null;
+  let selectedDate = "";
+  let selectedLogGroup = "";
+  let selectedLogRelPath = "";
+  let logLevel = "all";
+  let logQuery = "";
+  let queryTimer = null;
+  let autoLogEnabled = true;
+  let logUserPickedGroup = false;
+  let logUserPickedFile = false;
+
+  function esc(str) {
+    return String(str ?? "").replace(/[&<>"']/g, s => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
+    }[s]));
+  }
+
+  function showToast(msg) {
+    const box = document.getElementById("toastBox");
+    const el = document.createElement("div");
+    el.className = "toast";
+    el.textContent = msg;
+    box.appendChild(el);
+    setTimeout(() => el.remove(), 3000);
+  }
+
+  function fmtSize(bytes) {
+    const b = Number(bytes || 0);
+    if (b < 1024) return `${b} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+    return `${(b / 1024 / 1024).toFixed(1)} MB`;
+  }
+
+  function hmToMinutes(hm) {
+    const m = /^(\d{2}):(\d{2})$/.exec((hm || "").trim());
+    if (!m) return 0;
+    return Number(m[1]) * 60 + Number(m[2]);
+  }
+
+  function formatMinutes(mins) {
+    const m = ((mins % 1440) + 1440) % 1440;
+    return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+  }
+
+  function shiftMinutes(utcMins) {
+    return tzMode === "bj" ? (utcMins + 480) % 1440 : utcMins;
+  }
+
+  function setTzMode(mode) {
+    tzMode = mode;
+    document.getElementById("tzBjBtn").classList.toggle("active", mode === "bj");
+    document.getElementById("tzUtcBtn").classList.toggle("active", mode === "utc");
+    if (latestOverview) renderTimeline(latestOverview);
+  }
+
+  function toggleAutoLog() {
+    autoLogEnabled = !autoLogEnabled;
+    const btn = document.getElementById("autoLogBtn");
+    btn.classList.toggle("active", autoLogEnabled);
+    btn.textContent = autoLogEnabled ? "⏱️ 自动刷新 (3s)" : "⏸️ 已暂停刷新";
+  }
+
+  function scrollLogBottom() {
+    const box = document.getElementById("logBox");
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function setLogLevel(lvl) {
+    logLevel = lvl;
+    document.getElementById("lvlAllBtn").classList.toggle("active", lvl === "all");
+    document.getElementById("lvlErrBtn").classList.toggle("err-active", lvl === "errors");
+    loadLogTail(true);
+  }
+
+  function onLogQueryInput() {
+    logQuery = document.getElementById("logSearchInput").value.trim();
+    if (queryTimer) clearTimeout(queryTimer);
+    queryTimer = setTimeout(() => loadLogTail(true), 260);
+  }
+
+  function onReportDateChange() {
+    selectedDate = document.getElementById("reportDateSel").value;
+    refreshAll();
+  }
+
+  async function copyDailyMarkdown() {
+    const md = latestOverview?.daily_report?.markdown_report;
+    if (!md) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(md);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = md;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      }
+      showToast("✅ 已复制统计日报到剪贴板");
+    } catch (e) {
+      showToast(`复制失败: ${e.message}`);
+    }
+  }
+
+  function renderTimeline(ov) {
+    const scaleEl = document.getElementById("tlScale");
+    const trackEl = document.getElementById("tlTrack");
+    const legendEl = document.getElementById("tlLegend");
+
+    scaleEl.innerHTML = ["00:00", "04:00", "08:00", "12:00", "16:00", "20:00", "24:00"]
+      .map(t => `<span>${t}</span>`).join("");
+
+    const tasks = ((ov.config && ov.config.tasks) || []).filter(t => !t.archived);
+    const activeTasks = tasks.filter(t => t.enabled);
+
+    let html = "";
+    for (let h = 4; h < 24; h += 4) {
+      html += `<div class="tl-grid-line" style="left:${(h / 24 * 100).toFixed(2)}%"></div>`;
+    }
+
+    const reportUtc = (ov.config && ov.config.daily_report_utc) || "12:00";
+    const reportMin = shiftMinutes(hmToMinutes(reportUtc));
+    const reportLeft = (reportMin / 1440 * 100).toFixed(2);
+    html += `<div class="tl-report-line" style="left:${reportLeft}%"><div class="tl-report-tag">日报 ${formatMinutes(reportMin)}</div></div>`;
+
+    if (activeTasks.length === 0) {
+      html += `<div style="padding:18px;text-align:center;color:var(--muted);font-size:12px;">暂无已启用的定时任务</div>`;
+    } else {
+      activeTasks.forEach((t, idx) => {
+        const color = COLORS[idx % COLORS.length];
+        const startMin = shiftMinutes(hmToMinutes(t.utc_time));
+        const dur = Math.max(20, Math.min(Number(t.timeout_minutes || 60), 720));
+        const segments = [];
+        if (startMin + dur <= 1440) {
+          segments.push([startMin, dur]);
+        } else {
+          segments.push([startMin, 1440 - startMin]);
+          segments.push([0, startMin + dur - 1440]);
+        }
+        html += `<div class="tl-row">`;
+        segments.forEach(([s, w]) => {
+          const leftPct = (s / 1440 * 100).toFixed(2);
+          const widthPct = Math.max(1.8, w / 1440 * 100).toFixed(2);
+          html += `<div class="tl-bar" style="left:${leftPct}%;width:${widthPct}%;background:${color};" title="${esc(t.name)} | 开始 ${formatMinutes(startMin)} | 最长 ${t.timeout_minutes} 分钟">${esc(t.name)} (${formatMinutes(startMin)})</div>`;
+        });
+        html += `</div>`;
+      });
+    }
+
+    trackEl.innerHTML = html;
+    legendEl.innerHTML = activeTasks.map((t, idx) =>
+      `<span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${COLORS[idx % COLORS.length]};margin-right:4px;"></i>${esc(t.name)}（${esc(tzMode === "bj" ? "北京 " + formatMinutes(shiftMinutes(hmToMinutes(t.utc_time))) : "UTC " + t.utc_time)}，超时 ${t.timeout_minutes}m）</span>`
+    ).join("") || "<span>所有定时任务均处于暂停/归档状态</span>";
+  }
+
+  function sortProjectLogEntries(entries) {
+    return [...(entries || [])].sort((a, b) => {
+      const da = String(a?.date || "");
+      const db = String(b?.date || "");
+      if (da !== db) return db.localeCompare(da);
+      const isManualA = String(a?.file || "").startsWith("manual_") ? 1 : 0;
+      const isManualB = String(b?.file || "").startsWith("manual_") ? 1 : 0;
+      if (isManualA !== isManualB) return isManualA - isManualB;
+      return Number(b?.mtime || 0) - Number(a?.mtime || 0);
+    });
+  }
+
+  function renderLogTabsAndFiles(ov) {
+    const pLogs = ov.project_logs || {};
+    const sysLogs = ov.system_logs || [];
+    const tasks = (ov.config && ov.config.tasks) || [];
+    const activeTid = ov.active_task ? ov.active_task.task_id : "";
+
+    const taskIds = [];
+    const nameMap = {};
+    tasks.forEach(t => {
+      if (t.archived) return;
+      taskIds.push(t.id);
+      nameMap[t.id] = t.name;
+    });
+
+    const isValidSelection = selectedLogGroup === "__system__" || taskIds.includes(selectedLogGroup);
+    if (!logUserPickedGroup || !isValidSelection) {
+      if (activeTid && taskIds.includes(activeTid)) selectedLogGroup = activeTid;
+      else if (isValidSelection && selectedLogGroup) {}
+      else if (taskIds.length) selectedLogGroup = taskIds[0];
+      else selectedLogGroup = "__system__";
+      if (!isValidSelection) {
+        logUserPickedFile = false;
+        selectedLogRelPath = "";
+      }
+    }
+
+    const tabsEl = document.getElementById("logTabs");
+    let tabsHtml = taskIds.map(tid => {
+      const cnt = (pLogs[tid] || []).length;
+      const isRun = activeTid === tid;
+      const isAct = selectedLogGroup === tid;
+      const dot = isRun ? `<span class="dot" style="margin-right:2px;"></span>` : "";
+      return `<button class="log-tab ${isAct ? "active" : ""}" onclick="selectLogGroup('${esc(tid)}', false)">${dot}${esc(nameMap[tid])} (${cnt})</button>`;
+    }).join("");
+    tabsHtml += `<button class="log-tab ${selectedLogGroup === "__system__" ? "active" : ""}" onclick="selectLogGroup('__system__', false)">🖥️ 系统日志 (${sysLogs.length})</button>`;
+    tabsEl.innerHTML = tabsHtml;
+
+    const currentEntries = selectedLogGroup === "__system__"
+      ? sysLogs
+      : sortProjectLogEntries(pLogs[selectedLogGroup] || []);
+    const sel = document.getElementById("logFileSelect");
+    if (!currentEntries.length) {
+      sel.innerHTML = `<option value="">(暂无日志文件)</option>`;
+      selectedLogRelPath = "";
+      document.getElementById("logFileMeta").textContent = "等待任务生成日志...";
+    } else {
+      sel.innerHTML = currentEntries.map(e =>
+        `<option value="${esc(e.rel_path)}">${esc(e.file)} (${fmtSize(e.size_bytes)})</option>`
+      ).join("");
+      const existsInGroup = currentEntries.some(e => e.rel_path === selectedLogRelPath);
+      if (logUserPickedFile && existsInGroup) {
+        sel.value = selectedLogRelPath;
+      } else {
+        selectedLogRelPath = currentEntries[0].rel_path;
+        sel.value = selectedLogRelPath;
+      }
+      const chosen = currentEntries.find(e => e.rel_path === selectedLogRelPath) || currentEntries[0];
+      document.getElementById("logFileMeta").textContent = `${chosen.rel_path} · ${fmtSize(chosen.size_bytes)}`;
+    }
+  }
+
+  function renderTaskCards(ov) {
+    const rep = ov.daily_report || {};
+    const repProjects = {};
+    (rep.projects || []).forEach(p => { repProjects[p.id] = p; });
+
+    document.getElementById("boardTitle").textContent = `📊 今日项目运行看板 (${rep.utc_date || "-"} UTC · 点击卡片切换日志)`;
+    const tasks = (ov.config && ov.config.tasks) || [];
+    const listEl = document.getElementById("taskList");
+    if (!tasks.length) {
+      listEl.innerHTML = `<div style="color:var(--muted);font-size:13px;">暂未登记任何项目</div>`;
+      return;
+    }
+
+    listEl.innerHTML = tasks.map(t => {
+      const rp = repProjects[t.id] || {};
+      let pill = `<span class="pill wait">⏳ 待执行</span>`;
+      if (t.archived) pill = `<span class="pill wait">📦 已归档</span>`;
+      else if (!t.enabled) pill = `<span class="pill wait">⚪ 已暂停</span>`;
+      if (rp.status === "SUCCESS") pill = `<span class="pill ok">✅ 成功</span>`;
+      else if (rp.status === "RUNNING") pill = `<span class="pill run">🏃 运行中</span>`;
+      else if (rp.status === "TIMEOUT") pill = `<span class="pill fail">⏰ 超时</span>`;
+      else if (rp.status === "FAILED") pill = `<span class="pill fail">❌ 失败</span>`;
+      else if (rp.status === "PARTIAL") pill = `<span class="pill fail">⚠️ 部分失败</span>`;
+
+      const pct = rp.completion_rate ?? 0;
+      const sr = rp.success_rate !== null && rp.success_rate !== undefined ? `${rp.success_rate}%` : "-";
+      const progLine = rp.total > 0
+        ? `进度 <b>${rp.success}/${rp.total}</b> (完成 ${pct}% · 成功率 ${sr})`
+        : "暂无账号进度";
+      const errHtml = (rp.recent_errors && rp.recent_errors.length)
+        ? `<div class="err-line">🔴 ${esc(rp.recent_errors[rp.recent_errors.length - 1])}</div>` : "";
+      const selCls = selectedLogGroup === t.id ? "selected" : "";
+      return `
+        <div class="task-card ${selCls}" onclick="selectLogGroup('${esc(t.id)}', true)">
+          <div class="task-top">
+            <div>
+              <div class="task-name">${esc(t.name)}</div>
+              <div class="task-id">${esc(t.id)} · 启动 ${rp.launch_count || 0} 次</div>
+            </div>
+            ${pill}
+          </div>
+          <div class="pbar"><div class="pbar-fill" style="width:${Math.min(100, pct)}%"></div></div>
+          <div class="task-kv"><span>${progLine}</span><span>失败 ${rp.failed || 0} · 进行中 ${rp.running || 0}</span></div>
+          <div class="task-kv"><span>排期: ${esc(t.utc_time)} UTC / 北京 ${esc(t.shanghai_time)}</span><span>点此看专属日志 →</span></div>
+          ${errHtml}
+        </div>`;
+    }).join("");
+  }
+
+  function renderOverview(ov) {
+    latestOverview = ov;
+    document.getElementById("clockText").textContent = `北京 ${ov.shanghai_now} | ${ov.utc_now}`;
+
+    const rep = ov.daily_report || {};
+    const dateSel = document.getElementById("reportDateSel");
+    const dates = rep.available_dates || [];
+    if (dates.length) {
+      dateSel.innerHTML = dates.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join("");
+      dateSel.value = selectedDate && dates.includes(selectedDate) ? selectedDate : rep.utc_date;
+    }
+
+    const active = ov.active_task;
+    const activeCard = document.getElementById("activeCard");
+    document.getElementById("macArchBadge").textContent = `${ov.architecture || "-"} · ${ov.current_release || "-"}`;
+    if (active) {
+      activeCard.classList.add("pulse-card");
+      document.getElementById("activeStateText").innerHTML = `<span class="dot"></span>运行中: ${esc(active.task_id)}`;
+      document.getElementById("activeSubText").textContent = `PID ${active.pid} | 开始于 ${active.started_utc || "-"} (点击看日志)`;
+    } else {
+      activeCard.classList.remove("pulse-card");
+      document.getElementById("activeStateText").innerHTML = `<span class="dot idle"></span>空闲待命中`;
+      document.getElementById("activeSubText").textContent = `守护: ${ov.launchd_scheduler || "-"}`;
+    }
+
+    const sm = rep.summary || {};
+    const compStr = sm.overall_completion_rate !== null && sm.overall_completion_rate !== undefined ? `${sm.overall_completion_rate}%` : "-";
+    const succStr = sm.overall_success_rate !== null && sm.overall_success_rate !== undefined ? `${sm.overall_success_rate}%` : "-";
+    document.getElementById("kpiProgVal").textContent = `${sm.accounts_success ?? 0} / ${sm.accounts_total ?? 0}`;
+    document.getElementById("kpiRatePill").textContent = compStr === "-" ? "待统计" : `完成 ${compStr}`;
+    document.getElementById("kpiProgBar").style.width = `${Math.min(100, Number(sm.overall_completion_rate || 0))}%`;
+    document.getElementById("kpiProgSub").textContent = `成功率 ${succStr} · 失败 ${sm.accounts_failed ?? 0} · 待跑 ${sm.accounts_pending ?? 0}`;
+
+    document.getElementById("kpiLaunchPill").textContent = `今日启动 ${sm.total_launches ?? 0} 次`;
+    const acts = sm.actions_summary || {};
+    const actEntries = Object.entries(acts).filter(([, v]) => v > 0);
+    document.getElementById("kpiActionsVal").textContent = actEntries.length
+      ? actEntries.map(([k, v]) => `${k} ${v}`).join(" · ") : "暂无动作记录";
+    document.getElementById("kpiActionsSub").textContent = `启用 ${sm.enabled_projects ?? 0}/${sm.total_projects ?? 0} 项目 · 运行中 ${sm.running_projects ?? 0}`;
+
+    const health = ov.system_health || {};
+    document.getElementById("diskVal").textContent = `${health.disk_free_gb ?? "-"} GB 可用`;
+    const hasErr = Number(health.daemon_err_bytes || 0) > 0 || Number(health.monitor_err_bytes || 0) > 0;
+    const hPill = document.getElementById("healthPill");
+    hPill.textContent = hasErr ? "有错误日志" : "正常";
+    hPill.className = hasErr ? "pill fail" : "pill ok";
+    document.getElementById("healthSub").textContent = `总 ${health.disk_total_gb ?? "-"} GB · 守护错误 ${fmtSize(health.daemon_err_bytes || 0)}`;
+
+    renderTimeline(ov);
+    renderLogTabsAndFiles(ov);
+    renderTaskCards(ov);
+  }
+
+  function selectLogGroup(groupId, scrollIntoView = true) {
+    selectedLogGroup = groupId;
+    logUserPickedGroup = true;
+    logUserPickedFile = false;
+    selectedLogRelPath = "";
+    if (latestOverview) {
+      renderLogTabsAndFiles(latestOverview);
+      renderTaskCards(latestOverview);
+    }
+    loadLogTail(true);
+    if (scrollIntoView) {
+      document.getElementById("logSection").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
+  function focusActiveTaskLog() {
+    if (latestOverview?.active_task?.task_id) {
+      selectLogGroup(latestOverview.active_task.task_id, true);
+    }
+  }
+
+  function onLogFileChanged() {
+    logUserPickedFile = true;
+    selectedLogRelPath = document.getElementById("logFileSelect").value;
+    loadLogTail(true);
+  }
+
+  async function loadLogTail(manual = false) {
+    const sel = document.getElementById("logFileSelect");
+    const relPath = sel.value;
+    const nLines = document.getElementById("logLinesSelect").value || "120";
+    const box = document.getElementById("logBox");
+    if (!relPath) {
+      box.textContent = "(该分组暂无日志文件)";
+      return;
+    }
+    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 36;
+    try {
+      const resp = await fetch(`/api/logs/tail?path=${encodeURIComponent(relPath)}&lines=${encodeURIComponent(nLines)}&level=${encodeURIComponent(logLevel)}&q=${encodeURIComponent(logQuery)}`);
+      const data = await resp.json();
+      if (!data.ok) {
+        box.textContent = `加载日志失败: ${data.error || "未知错误"}`;
+        return;
+      }
+      if (data.content) {
+        box.textContent = data.content;
+      } else if (logLevel === "errors" || logQuery) {
+        box.textContent = "(当前过滤条件下暂无匹配日志行)";
+      } else {
+        box.textContent = "(日志文件为空)";
+      }
+      if (atBottom || manual) scrollLogBottom();
+    } catch (e) {
+      box.textContent = `网络错误: ${e.message}`;
+    }
+  }
+
+  async function refreshAll() {
+    try {
+      const q = selectedDate ? `?date=${encodeURIComponent(selectedDate)}` : "";
+      const resp = await fetch(`/api/overview${q}`);
+      const ov = await resp.json();
+      renderOverview(ov);
+      await loadLogTail(false);
+    } catch (e) {
+      document.getElementById("activeStateText").textContent = "连接 Mac 失败";
+    }
+  }
+
+  refreshAll();
+  setInterval(() => {
+    if (autoLogEnabled) refreshAll();
+  }, 3000);
+</script>
+</body>
+</html>

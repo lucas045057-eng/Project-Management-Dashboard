@@ -1,0 +1,50 @@
+{
+  "_说明": "项目通用运行参数：并发、批处理、拟人延迟、请求引擎(httpx/curl_cffi)、拉新邀请及可选链上Gas配置。",
+  "daily_timezone": "UTC",
+  "skip_done_today": true,
+  "concurrency": {
+    "workers": 5,
+    "batch_size": 0,
+    "batch_pause_seconds": [0, 0]
+  },
+  "delay": {
+    "account_start_jitter_seconds": [1, 5],
+    "between_actions_seconds": [2, 6],
+    "between_accounts_seconds": [3, 10]
+  },
+  "request": {
+    "engine": "httpx",
+    "timeout_seconds": 30,
+    "max_retries": 3,
+    "retry_wait_seconds": 3
+  },
+  "invite": {
+    "enabled": false,
+    "mode": "main_pool",
+    "fixed_invite_code": "",
+    "main_range": "all",
+    "daily_cap_per_main": 10,
+    "total_cap_per_main": 0,
+    "workers": 5,
+    "auto_generate_wallet": true,
+    "do_tasks": true,
+    "verify_after_run": true
+  },
+  "gas": {
+    "enabled": false,
+    "chain_id": 56,
+    "rpc_urls": [
+      "https://bsc-dataseed.bnbchain.org",
+      "https://bsc-dataseed.defibit.io"
+    ],
+    "fund_enabled": false,
+    "sweep_enabled": false,
+    "max_eth_per_day": 1.0
+  },
+  "project": {
+    "domain": "example.com",
+    "base_url": "https://api.example.com",
+    "frontend_url": "https://app.example.com",
+    "turnstile_sitekey": ""
+  }
+}

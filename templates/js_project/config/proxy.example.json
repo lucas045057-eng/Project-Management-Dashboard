@@ -1,0 +1,42 @@
+{
+  "_说明": "三模式代理配置：mode 可选 direct / local_pool / dynamic。",
+  "mode": "direct",
+  "daily_timezone": "UTC",
+  "rotate_tries": 5,
+  "breaker_threshold": 5,
+  "retry": {
+    "max_retries": 3,
+    "min_wait_seconds": 5,
+    "max_wait_seconds": 60,
+    "rate_limit_wait_seconds": 30,
+    "respect_retry_after": true
+  },
+  "local_pool": {
+    "host": "127.0.0.1",
+    "ports": "7000-7195",
+    "ports_file": "",
+    "assignment": "account",
+    "check_ports": true,
+    "connect_timeout": 0.5,
+    "probe_egress": true,
+    "probe_url": "http://www.gstatic.com/generate_204",
+    "probe_timeout": 6.0,
+    "probe_concurrency": 16,
+    "rotate_on_429": true,
+    "rotate_on_connect_error": true,
+    "node_cooldown_seconds": 120,
+    "blacklist_first_ttl": 300,
+    "blacklist_ttl": 1800,
+    "blacklist_floor": 8,
+    "cooldown": 120
+  },
+  "dynamic": {
+    "scheme": "http",
+    "host": "YOUR_PROXY_HOST:PORT",
+    "username": "YOUR_USER-sid-{session}-t-{sticky}",
+    "password": "YOUR_PASSWORD",
+    "session_style": "random",
+    "sticky_minutes": 30,
+    "max_accounts_per_ip": 1
+  }
+}

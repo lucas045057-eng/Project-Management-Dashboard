@@ -1,0 +1,2488 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Auto-Factory 总控管理面板</title>
+  <style>
+    :root {
+      --bg: #090e17;
+      --card: #111928;
+      --card2: #162135;
+      --border: #24334d;
+      --text: #e6edf7;
+      --muted: #8ea1bd;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --yellow: #f59e0b;
+      --red: #ef4444;
+      --purple: #a78bfa;
+      --mono: ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 18px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: radial-gradient(circle at top right, #14233d 0%, var(--bg) 52%);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .topbar {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px 18px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+    }
+    .brand { display: flex; flex-direction: column; gap: 4px; }
+    .brand-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .brand h1 { margin: 0; font-size: 19px; font-weight: 700; }
+    .capsule {
+      font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border);
+      background: var(--card2); color: var(--muted); display: inline-flex; align-items: center; gap: 6px;
+    }
+    .capsule.ok { border-color: rgba(34,197,94,0.4); color: #4ade80; background: rgba(34,197,94,0.1); }
+    .capsule.off { border-color: rgba(239,68,68,0.4); color: #f87171; background: rgba(239,68,68,0.1); }
+    .btn {
+      background: var(--card2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 13px; font-size: 12px; cursor: pointer; font-weight: 500;
+      transition: all 0.15s;
+    }
+    .btn:hover { border-color: var(--accent); color: #fff; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn.primary { background: #0284c7; border-color: #38bdf8; color: #fff; }
+    .btn.primary:hover { background: #0369a1; }
+    .btn.success { background: #15803d; border-color: #22c55e; color: #fff; }
+    .btn.danger { background: rgba(239,68,68,0.16); border-color: rgba(239,68,68,0.5); color: #fca5a5; }
+    .btn.danger:hover { background: #b91c1c; color: #fff; }
+    .btn.warn { background: rgba(245,158,11,0.16); border-color: rgba(245,158,11,0.45); color: #fcd34d; }
+    .btn.purple { background: rgba(167,139,250,0.18); border-color: rgba(167,139,250,0.55); color: #ede9fe; }
+    .btn.purple:hover { background: rgba(139,92,246,0.34); color: #fff; }
+    .btn.synced { background: rgba(34,197,94,0.14); border-color: rgba(34,197,94,0.45); color: #86efac; }
+    .btn.synced:hover { background: rgba(34,197,94,0.24); color: #fff; }
+    .btn.active { background: rgba(56,189,248,0.18); border-color: var(--accent); color: var(--accent); }
+    .btn.err-active { background: rgba(239,68,68,0.22); border-color: var(--red); color: #fca5a5; }
+    .btn-sm { padding: 4px 9px; font-size: 11px; }
+
+    .banner {
+      border-radius: 12px; padding: 11px 16px; display: flex; flex-wrap: wrap;
+      justify-content: space-between; align-items: center; gap: 10px; font-size: 13px;
+    }
+    .banner.warn { background: rgba(245,158,11,0.13); border: 1px solid rgba(245,158,11,0.45); color: #fde68a; }
+    .banner.run { background: linear-gradient(90deg, rgba(34,197,94,0.16), rgba(56,189,248,0.1)); border: 1px solid rgba(34,197,94,0.45); color: #dcfce7; }
+    .banner.ok { background: rgba(34,197,94,0.14); border: 1px solid rgba(34,197,94,0.5); color: #dcfce7; }
+    .banner.err { background: rgba(239,68,68,0.14); border: 1px solid rgba(239,68,68,0.52); color: #fecaca; }
+    .banner.info { background: rgba(56,189,248,0.14); border: 1px solid rgba(56,189,248,0.48); color: #e0f2fe; }
+    .banner.queue { background: rgba(167,139,250,0.14); border: 1px solid rgba(167,139,250,0.52); color: #ede9fe; }
+    .banner.idle { background: var(--card); border: 1px solid var(--border); color: var(--muted); }
+    .sync-steps { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; font-size: 11px; }
+    .sync-step { padding: 2px 8px; border-radius: 999px; border: 1px solid rgba(148,163,184,0.28); color: #94a3b8; }
+    .sync-step.done { border-color: rgba(34,197,94,0.5); color: #86efac; background: rgba(34,197,94,0.12); }
+    .sync-step.now { border-color: rgba(56,189,248,0.65); color: #e0f2fe; background: rgba(56,189,248,0.22); font-weight: 600; }
+    .dot {
+      display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px;
+      background: var(--green); box-shadow: 0 0 8px var(--green); animation: pulse 1.4s infinite;
+    }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+    /* 日报统计总览卡片 */
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    @media (max-width: 980px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 560px) { .kpi-grid { grid-template-columns: 1fr; } }
+    .kpi-card {
+      background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 13px 15px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
+    .kpi-val { font-size: 21px; font-weight: 700; color: #fff; font-family: var(--mono); }
+    .kpi-sub { font-size: 12px; color: var(--muted); }
+    .pbar { width: 100%; height: 7px; border-radius: 999px; background: #0a101a; border: 1px solid var(--border); overflow: hidden; }
+    .pbar-fill { height: 100%; background: linear-gradient(90deg, #38bdf8, #22c55e); border-radius: 999px; transition: width 0.3s; }
+    .pbar-sm { height: 5px; margin: 4px 0 3px; }
+
+    .section {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px;
+    }
+    .sec-head {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px;
+    }
+    .sec-title { font-size: 15px; font-weight: 600; margin: 0; }
+    .sub-muted { font-size: 12px; color: var(--muted); }
+
+    .tl-scale {
+      display: flex; justify-content: space-between; font-size: 11px; color: var(--muted);
+      padding: 0 2px 4px; font-family: var(--mono);
+    }
+    .tl-track {
+      position: relative; background: #0c1421; border: 1px solid var(--border);
+      border-radius: 10px; min-height: 62px; padding: 10px 0; overflow: hidden;
+    }
+    .tl-grid-line { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,0.06); pointer-events: none; }
+    .tl-report-line { position: absolute; top: 0; bottom: 0; border-left: 1.5px dashed var(--yellow); z-index: 2; pointer-events: none; }
+    .tl-report-tag {
+      position: absolute; top: 2px; font-size: 10px; color: var(--yellow); background: rgba(9,14,23,0.9);
+      padding: 1px 5px; border-radius: 4px; transform: translateX(-50%); white-space: nowrap;
+    }
+    .tl-row { position: relative; height: 28px; margin: 4px 0; }
+    .tl-bar {
+      position: absolute; top: 2px; height: 24px; border-radius: 6px; padding: 0 9px;
+      font-size: 11px; font-weight: 600; color: #07101d; display: flex; align-items: center;
+      overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.35);
+    }
+    .tl-bar:hover { filter: brightness(1.08); }
+    .tl-alert {
+      margin-top: 8px; padding: 8px 12px; border-radius: 8px; font-size: 12px;
+      background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.35); color: #fcd34d;
+    }
+    .tl-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    th { color: var(--muted); font-weight: 500; font-size: 12px; white-space: nowrap; }
+    tr.row-selected { background: rgba(56, 189, 248, 0.08); }
+    tr.row-selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+    .proj-link { cursor: pointer; font-weight: 600; color: #fff; text-decoration: none; }
+    .proj-link:hover { color: var(--accent); text-decoration: underline; }
+    .mono { font-family: var(--mono); font-size: 12px; }
+    .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+    .pill.on { background: rgba(34,197,94,0.15); color: #4ade80; }
+    .pill.off { background: rgba(142,161,189,0.15); color: var(--muted); }
+    .pill.arch { background: rgba(167,139,250,0.15); color: var(--purple); }
+    .pill.run { background: rgba(56,189,248,0.18); color: #38bdf8; }
+    .pill.warn { background: rgba(245,158,11,0.18); color: #fbbf24; }
+    .pill.fail, .pill.err { background: rgba(239,68,68,0.16); color: #f87171; }
+    .pbar-dual { display: flex; width: 100%; height: 5px; margin: 5px 0 4px; border-radius: 999px; background: #0a101a; border: 1px solid var(--border); overflow: hidden; }
+    .pbar-seg-ok { height: 100%; background: linear-gradient(90deg, #38bdf8, #22c55e); transition: width 0.3s; }
+    .pbar-seg-fail { height: 100%; background: #ef4444; transition: width 0.3s; }
+    .prog-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .prog-num { font-family: var(--mono); font-weight: 700; font-size: 13px; color: #f8fafc; }
+    .prog-pct { font-family: var(--mono); font-size: 12px; color: #94a3b8; }
+    .prog-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+    .prog-meta .m-fail { color: #f87171; font-weight: 600; }
+    .prog-meta .m-run { color: #38bdf8; font-weight: 600; }
+    .prog-meta .m-ok { color: #4ade80; }
+    .arg-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+    .arg-tag {
+      font-family: var(--mono); font-size: 11px; padding: 1px 6px; border-radius: 5px;
+      background: rgba(148,163,184,0.1); border: 1px solid rgba(148,163,184,0.2); color: #cbd5e1; white-space: nowrap;
+    }
+    .arg-tag.act { background: rgba(56,189,248,0.12); border-color: rgba(56,189,248,0.28); color: #7dd3fc; }
+    .arg-tag.proxy-pool { background: rgba(34,197,94,0.10); border-color: rgba(34,197,94,0.28); color: #86efac; }
+    .arg-tag.proxy-dyn { background: rgba(245,158,11,0.14); border-color: rgba(245,158,11,0.36); color: #fcd34d; }
+    .arg-tag.proxy-direct { background: rgba(148,163,184,0.12); border-color: rgba(148,163,184,0.28); color: #cbd5e1; }
+    .act-cell { display: flex; flex-direction: column; gap: 4px; min-width: 175px; }
+    .act-row { display: flex; gap: 4px; flex-wrap: nowrap; }
+    .err-snippet {
+      margin-top: 3px; font-size: 11px; color: #fca5a5; max-width: 300px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+      opacity: 0.9;
+    }
+    .err-snippet:hover { opacity: 1; text-decoration: underline; }
+
+    /* 日志分组标签与搜索工具栏 */
+    .log-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .log-tab {
+      background: #0c1421; color: var(--muted); border: 1px solid var(--border);
+      border-radius: 999px; padding: 5px 12px; font-size: 12px; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px; transition: all 0.15s;
+    }
+    .log-tab:hover { border-color: var(--accent); color: var(--text); }
+    .log-tab.active { background: rgba(56,189,248,0.16); border-color: var(--accent); color: #fff; font-weight: 600; }
+    .log-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+
+    select, input, textarea {
+      background: #0c1421; color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 6px 10px; font-size: 12px; outline: none;
+    }
+    select:focus, input:focus { border-color: var(--accent); }
+    pre.log-box {
+      margin: 0; padding: 12px; background: #060a11; border: 1px solid var(--border);
+      border-radius: 10px; font-family: var(--mono); font-size: 12px; line-height: 1.52;
+      color: #cfe0f5; height: 380px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+    }
+    .lg-line { display: block; padding: 0 2px; border-radius: 3px; }
+    .lg-line:hover { background: rgba(148, 163, 184, 0.08); }
+    .lg-ts { color: #64748b; }
+    .lg-ok { color: #4ade80; }
+    .lg-err { color: #f87171; background: rgba(239, 68, 68, 0.08); }
+    .lg-warn { color: #fbbf24; }
+    .lg-step { color: #38bdf8; }
+    .lg-dim { color: #94a3b8; }
+    .lg-tag { color: #c084fc; }
+    .lg-addr { color: #67e8f9; }
+
+    .modal-mask {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.68); display: none;
+      align-items: center; justify-content: center; padding: 16px; z-index: 50;
+    }
+    .modal-mask.open { display: flex; }
+    .modal {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      width: 100%; max-width: 560px; padding: 18px 20px; box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+      max-height: 92vh; overflow-y: auto;
+    }
+    .modal h3 { margin: 0 0 14px; font-size: 16px; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+    .form-full { grid-column: 1 / -1; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 12px; color: var(--muted); }
+    .modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+    .toast-box {
+      position: fixed; right: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 8px; z-index: 80;
+    }
+    .toast {
+      background: #17243a; border: 1px solid var(--accent); color: #fff; padding: 10px 14px;
+      border-radius: 10px; font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); max-width: 420px;
+    }
+    .toast.err { border-color: var(--red); background: #2c1419; color: #fecaca; }
+    .toast.ok { border-color: var(--green); background: #102a1b; color: #bbf7d0; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-row">
+        <h1>🎛️ Auto-Factory 总控管理面板</h1>
+        <span class="capsule" id="macOnlineCap">Mac 连接检测中...</span>
+        <span class="capsule" id="macRelCap">当前版本: -</span>
+        <a class="capsule" id="mobileLink" href="#" target="_blank" style="text-decoration:none;color:var(--accent);display:none;">📱 手机只读监控页</a>
+      </div>
+      <div class="sub-muted" id="clockBar">时间加载中...</div>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;">
+      <button class="btn" onclick="openSettingsModal()">⚙️ 日报设置</button>
+      <button class="btn warn" onclick="rollbackMac()">⏪ 回滚上一版</button>
+      <button class="btn primary" id="deployBtn" onclick="openDeployModal()">🚀 同步到 Mac</button>
+      <button class="btn" onclick="refreshAll(true)">🔄 刷新</button>
+    </div>
+  </div>
+
+  <div class="banner info" id="deployStatusBanner" style="display:none;align-items:center;">
+    <div style="flex:1;min-width:260px;">
+      <div id="deployStatusTitle" style="font-weight:600;"></div>
+      <div id="deployStatusDetail" class="sub-muted" style="margin-top:3px;color:inherit;opacity:0.88;font-size:12px;"></div>
+      <div id="deployStepBar" class="sync-steps" style="display:none;"></div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <button type="button" class="btn btn-sm purple" id="deployQueueFromErrBtn" onclick="queueLastFailedDeploy()" style="display:none;">⏰ 改为等任务结束自动同步</button>
+      <button type="button" class="btn btn-sm primary" id="deployRunQueueNowBtn" onclick="runQueuedDeployNow()" style="display:none;">▶️ 立即尝试</button>
+      <button type="button" class="btn btn-sm danger" id="deployCancelQueueBtn" onclick="cancelDeployQueue()" style="display:none;">✕ 取消排队</button>
+      <button type="button" class="btn btn-sm warn" id="deployRetryBtn" onclick="retryLastDeploy()" style="display:none;">🔄 重试本次同步</button>
+      <button type="button" class="btn btn-sm" id="deployCloseBtn" onclick="dismissDeployStatus()">✕ 关闭</button>
+    </div>
+  </div>
+
+  <div class="banner warn" id="unsyncBanner" style="display:none;align-items:flex-start;">
+    <div style="flex:1;min-width:260px;">
+      <div id="unsyncHeadline">⚠️ <b>检测到本地有待同步内容</b>（同步后在 Mac 生效）：</div>
+      <div id="unsyncDiffList" style="margin-top:6px;font-size:12px;line-height:1.65;"></div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <button class="btn success btn-sm" id="hotSyncConfigBtn" onclick="hotSyncConfigOnly()" style="display:none;">⚡ 秒级同步排期配置</button>
+      <button class="btn primary btn-sm" id="syncChangedBtn" onclick="deployOrQueueChanged()" style="display:none;">🚀 同步差异项目代码</button>
+      <button class="btn btn-sm" onclick="loadCodeDiff(true)">🔍 重新检测差异</button>
+      <button class="btn btn-sm" onclick="openDeployModal()">📦 选择项目同步</button>
+    </div>
+  </div>
+
+  <div class="banner idle" id="activeBanner">
+    <span id="activeBannerText">Mac 当前空闲待命中</span>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <button class="btn btn-sm active" id="viewActiveLogBtn" onclick="focusActiveTaskLog()" style="display:none;">📜 查看实时日志</button>
+      <button class="btn danger btn-sm" id="stopTaskBtn" onclick="stopActiveTask('')" style="display:none;">⏹️ 停止全部运行中任务</button>
+    </div>
+  </div>
+
+  <!-- 统计日报总览 -->
+  <div class="section">
+    <div class="sec-head">
+      <div>
+        <h2 class="sec-title">📊 每日统计日报总览</h2>
+        <div class="sub-muted" id="reportSubLine">实时汇总各项目完成度、成功率与启动次数（严格脱敏）</div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+        <label class="sub-muted" for="reportDateSel">统计日期:</label>
+        <select id="reportDateSel" onchange="onReportDateChange()"></select>
+        <button class="btn primary btn-sm" onclick="copyDailyMarkdown()">📋 一键复制日报</button>
+      </div>
+    </div>
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label"><span>今日全局完成进度</span><span id="kpiRateBadge" class="pill on">-</span></div>
+        <div class="kpi-val" id="kpiProgressVal">- / -</div>
+        <div class="pbar"><div class="pbar-fill" id="kpiProgressBar" style="width:0%"></div></div>
+        <div class="kpi-sub" id="kpiProgressSub">成功率 - · 失败 - · 进行中 -</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label"><span>项目健康与并发状态</span><span id="kpiProjCountBadge" class="sub-muted">-</span></div>
+        <div class="kpi-val" id="kpiLaunchVal">- 次</div>
+        <div class="kpi-sub" id="kpiLaunchSub">含自动定时与手动补跑总计</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label"><span>各项目业务成果速览</span><span id="kpiFruitsBadge" class="sub-muted">按项目分组</span></div>
+        <div id="kpiActionsVal" style="font-size:13px;line-height:1.65;max-height:78px;overflow-y:auto;">-</div>
+        <div class="kpi-sub" id="kpiActionsSub">按每日台账聚合统计</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label"><span>Mac 磁盘与守护健康</span><span id="kpiHealthBadge" class="pill on">健康</span></div>
+        <div class="kpi-val" id="kpiDiskVal" style="font-size:17px;">- GB 可用</div>
+        <div class="kpi-sub" id="kpiHealthSub">守护错误日志检测中...</div>
+      </div>
+    </div>
+    <!-- 多项目分项进度矩阵（自动适配 2~50+ 个项目，点击卡片直达对应项目日志） -->
+    <div style="margin-top:14px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <span style="font-size:13px;font-weight:600;color:var(--text);">🧩 各项目今日进度矩阵（点击卡片切换下方日志）</span>
+        <span class="sub-muted" id="projMatrixSummary">-</span>
+      </div>
+      <div id="projProgressMatrix" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;"></div>
+    </div>
+  </div>
+
+  <!-- 24小时错峰时间轴 -->
+  <div class="section">
+    <div class="sec-head">
+      <div>
+        <h2 class="sec-title">🕒 24 小时错峰排期时间轴</h2>
+        <div class="sub-muted">点击任务色块可直接编辑时间；调度器采用单队列安全执行，建议各项目按耗时错开时段</div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;">
+        <button class="btn" id="suggestBtn" onclick="openNewModalWithSuggested()">✨ 推荐错峰时间</button>
+        <button class="btn active" id="tzBjBtn" onclick="setTzMode('bj')">北京时间 (UTC+8)</button>
+        <button class="btn" id="tzUtcBtn" onclick="setTzMode('utc')">UTC 时间</button>
+      </div>
+    </div>
+    <div class="tl-scale" id="tlScale"></div>
+    <div class="tl-track" id="tlTrack"></div>
+    <div class="tl-alert" id="tlOverlapAlert" style="display:none;"></div>
+    <div class="tl-legend" id="tlLegend"></div>
+  </div>
+
+  <!-- 项目排期与统计详情列表 -->
+  <div class="section">
+    <div class="sec-head">
+      <div>
+        <h2 class="sec-title">📋 项目排期与日报统计明细（点击项目名称即可切换下方专属日志）</h2>
+        <div class="sub-muted" id="settingsSummary">-</div>
+      </div>
+      <button class="btn primary" onclick="openNewModal(false)">＋ 新增项目</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>状态</th>
+            <th>项目名称 / ID</th>
+            <th>排期 (北京时间 / UTC)</th>
+            <th>完成进度 / 成功率</th>
+            <th>今日启动</th>
+            <th>运行参数与超时</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="taskTbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 分项目实时日志查看器 -->
+  <div class="section" id="logSection">
+    <div class="sec-head">
+      <div>
+        <h2 class="sec-title" id="logSectionTitle">📜 Mac 实时日志查看器（按项目隔离）</h2>
+        <div class="sub-muted" id="logFileMeta">选择上方项目即可查看对应专属日志与报错筛选</div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+        <button class="btn active" id="autoLogBtn" onclick="toggleAutoLog()">⏱️ 自动刷新: 开 (3s)</button>
+        <button class="btn" onclick="scrollLogBottom()">⬇️ 到底部</button>
+      </div>
+    </div>
+    <div class="log-tabs" id="logTabs"></div>
+    <div class="log-toolbar">
+      <select id="logFileSelect" onchange="onLogFileChanged()" style="min-width:240px;"></select>
+      <button class="btn active" id="lvlAllBtn" onclick="setLogLevel('all')">全部日志</button>
+      <button class="btn" id="lvlErrBtn" onclick="setLogLevel('errors')">🔴 只看报错与警告</button>
+      <input id="logSearchInput" placeholder="关键字过滤 (如 A159 / 异常 / block)..." oninput="onLogQueryInput()" style="min-width:210px;flex:1;max-width:300px;" />
+      <select id="logLinesSelect" onchange="loadMacLog(true)">
+        <option value="120" selected>最近 120 行</option>
+        <option value="300">最近 300 行</option>
+        <option value="500">最近 500 行</option>
+      </select>
+    </div>
+    <pre class="log-box" id="logBox">等待加载 Mac 日志...</pre>
+  </div>
+</div>
+
+<!-- 新增 / 编辑项目弹窗 -->
+<div class="modal-mask" id="taskModal">
+  <div class="modal">
+    <h3 id="taskModalTitle">新增项目</h3>
+    <div class="form-grid">
+      <div class="field form-full" id="unregRow" style="display:none;">
+        <label>快速导入 `projects/` 下尚未登记的目录（可选）</label>
+        <select id="unregSelect" onchange="applyUnregPreset()"></select>
+      </div>
+      <div class="field">
+        <label>项目 ID（英文/数字/下划线）*</label>
+        <input id="fId" placeholder="例如 vibe_testnet" />
+      </div>
+      <div class="field">
+        <label>项目显示名称</label>
+        <input id="fName" placeholder="例如 VIBE 测试网" />
+      </div>
+      <div class="field">
+        <label>运行类型</label>
+        <select id="fType" onchange="onTypeChanged()">
+          <option value="python">python</option>
+          <option value="node">node</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>入口路径（相对 D:\auto-factory）*</label>
+        <input id="fEntry" placeholder="projects/demo/main.py" />
+      </div>
+      <div class="field" id="fActionField">
+        <label>默认执行流程（按当前项目自动识别）</label>
+        <select id="fAction" onchange="syncArgsFromControls()"></select>
+      </div>
+      <div class="field" id="fWorkersField">
+        <label id="fWorkersLabel">并发线程数（0=沿用项目默认）</label>
+        <input id="fWorkers" type="number" min="0" max="100" value="0" placeholder="例如 3 或 5" oninput="syncArgsFromControls()" />
+      </div>
+      <div class="field" id="fRangeField">
+        <label>账号范围（--range）</label>
+        <input id="fRange" placeholder="all 或 1-50" value="" oninput="syncArgsFromControls()" />
+      </div>
+      <div class="field">
+        <label>运行参数 (args，支持直接微调)</label>
+        <input id="fArgs" placeholder="--action daily" oninput="syncControlsFromArgs()" />
+      </div>
+      <div class="field">
+        <label>每日运行 UTC 时间 (HH:MM) *</label>
+        <div style="display:flex;gap:6px;">
+          <input id="fUtc" style="flex:1;" placeholder="01:00" oninput="syncBjFromUtc()" />
+          <button class="btn btn-sm" type="button" onclick="fillRecommendedSlot()">✨ 推荐</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>对应北京时间 (UTC+8，自动双向换算)</label>
+        <input id="fBj" placeholder="09:00" oninput="syncUtcFromBj()" />
+      </div>
+      <div class="field">
+        <label>单次超时时间（分钟）</label>
+        <input id="fTimeout" type="number" min="1" value="60" />
+      </div>
+      <div class="field">
+        <label>失败重试次数</label>
+        <input id="fRetry" type="number" min="0" value="1" />
+      </div>
+      <div class="field form-full">
+        <label>代理模式（默认本地代理池，保存自动热同步到 Mac、不中断运行中任务）</label>
+        <select id="fProxyMode" onchange="updateProxyModeHint()">
+          <option value="local_pool" selected>🌐 本地代理池（local_pool · Clash 多端口池 · 默认）</option>
+          <option value="dynamic">🏠 动态住宅代理（dynamic · 每号独立住宅 IP）</option>
+          <option value="direct">🔗 本机直连（direct · 不走代理）</option>
+        </select>
+        <div class="sub-muted" id="fProxyHint" style="margin-top:2px;"></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeModal('taskModal')">取消</button>
+      <button class="btn primary" onclick="submitTaskForm()">保存配置</button>
+    </div>
+  </div>
+</div>
+
+<!-- 单次启动任务弹窗（可临时切换流程/线程数/账号范围，不改定时排期） -->
+<div class="modal-mask" id="runModal">
+  <div class="modal">
+    <h3 id="runModalTitle">🚀 单次启动 Mac 任务</h3>
+    <div class="sub-muted" style="margin-bottom:12px;">
+      本次修改仅对这一次运行生效，<b>不会改变每日定时排期</b>，也无需重新同步配置。
+    </div>
+    <div class="form-grid">
+      <div class="field form-full" id="rActionField">
+        <label>本次执行流程（按当前项目自动识别）</label>
+        <select id="rAction" onchange="syncRunOverrideArgs()"></select>
+      </div>
+      <div class="field" id="rWorkersField">
+        <label id="rWorkersLabel">本次并发线程数（0=默认）</label>
+        <input id="rWorkers" type="number" min="0" max="100" value="0" oninput="syncRunOverrideArgs()" />
+      </div>
+      <div class="field" id="rRangeField">
+        <label>本次账号范围（--range）</label>
+        <input id="rRange" value="" placeholder="留空=默认，或填 all / 1-50" oninput="syncRunOverrideArgs()" />
+      </div>
+      <div class="field form-full">
+        <label>本次最终运行参数（留空=沿用默认排期参数）</label>
+        <input id="rOverrideArgs" class="mono" placeholder="留空则按排期默认参数启动" />
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeModal('runModal')">取消</button>
+      <button class="btn success" onclick="submitRunModal()">🚀 立即在 Mac 启动</button>
+    </div>
+  </div>
+</div>
+
+<!-- 选择项目同步到 Mac 弹窗 -->
+<div class="modal-mask" id="deployModal">
+  <div class="modal" style="max-width:640px;">
+    <h3>📦 同步本地代码到 Mac</h3>
+    <div id="deployModalMacHint" class="banner idle" style="padding:9px 12px;margin-bottom:10px;font-size:12px;">
+      正在读取 Mac 当前状态与代码差异...
+    </div>
+    <div class="sub-muted" style="margin-bottom:10px;">
+      默认全不选；<b>仅对启用中项目的核心业务代码改动弹出提醒</b>（文档/测试/停用项目自动忽略，纯通用底座微调仅在下方低调标注、不打扰）。
+    </div>
+    <div id="deploySelectToolbar" style="display:none;gap:8px;margin-bottom:10px;flex-wrap:wrap;align-items:center;">
+      <button type="button" class="btn btn-sm" onclick="setDeploySelection('all')">全选</button>
+      <button type="button" class="btn btn-sm" onclick="setDeploySelection('none')">全不选</button>
+      <button type="button" class="btn btn-sm warn" id="deploySelectDiffBtn" onclick="setDeploySelection('diff')" style="display:none;">仅选有差异</button>
+      <button type="button" class="btn btn-sm" onclick="refreshDeployModalDiff()" style="margin-left:auto;">🔍 重新检测代码差异</button>
+    </div>
+    <div id="deployProjectList" style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;"></div>
+    <div class="modal-foot" style="flex-wrap:wrap;">
+      <button class="btn" onclick="closeModal('deployModal')">取消</button>
+      <button class="btn" id="deployModalFullBtn" onclick="submitDeployModal(true, false)">同步全部启用项目</button>
+      <button class="btn purple" id="deployModalQueueBtn" onclick="submitDeployModal(false, true)">⏰ 排队：等空闲自动同步</button>
+      <button class="btn primary" id="deployModalNowBtn" onclick="submitDeployModal(false, false)">🚀 仅同步已勾选项目</button>
+    </div>
+  </div>
+</div>
+
+<!-- 全局日报设置弹窗 -->
+<div class="modal-mask" id="settingsModal">
+  <div class="modal">
+    <h3>⚙️ 全局每日汇总日报设置</h3>
+    <div class="form-grid">
+      <div class="field">
+        <label>每日日报汇总 UTC 时间 (HH:MM)</label>
+        <input id="sReportUtc" placeholder="12:00" />
+      </div>
+      <div class="field">
+        <label>对应北京时间</label>
+        <input id="sReportBj" disabled />
+      </div>
+      <div class="field form-full">
+        <label>Webhook 推送地址（飞书/钉钉/企微，留空则不推送）</label>
+        <input id="sWebhook" placeholder="https://open.feishu.cn/..." />
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeModal('settingsModal')">取消</button>
+      <button class="btn primary" onclick="submitSettings()">保存设置</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-box" id="toastBox"></div>
+
+<script>
+  const COLORS = ["#38bdf8", "#34d399", "#fbbf24", "#a78bfa", "#f472b6", "#fb7185", "#2dd4bf", "#60a5fa"];
+  let localData = null;
+  let macData = null;
+  let tzMode = "bj";
+  let editingTaskId = null;
+  let selectedDate = "";
+  let selectedLogGroup = ""; // "" 表示未手动固定，自动随运行项目或第一个项目；"__system__" 表示系统日志
+  let selectedLogRelPath = "";
+  let logLevel = "all";
+  let logQuery = "";
+  let queryTimer = null;
+  let autoLogEnabled = true;
+  let logUserPickedGroup = false;
+  let logUserPickedFile = false;
+
+  function esc(str) {
+    return String(str ?? "").replace(/[&<>"']/g, s => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
+    }[s]));
+  }
+
+  function toast(msg, kind = "ok", durationMs = 4200) {
+    const box = document.getElementById("toastBox");
+    const el = document.createElement("div");
+    el.className = `toast ${kind}`;
+    el.textContent = msg;
+    box.appendChild(el);
+    setTimeout(() => el.remove(), durationMs);
+  }
+
+  function fmtSize(bytes) {
+    const b = Number(bytes || 0);
+    if (b < 1024) return `${b} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+    return `${(b / 1024 / 1024).toFixed(1)} MB`;
+  }
+
+  function hmToMinutes(hm) {
+    const m = /^(\d{2}):(\d{2})$/.exec((hm || "").trim());
+    if (!m) return null;
+    return Number(m[1]) * 60 + Number(m[2]);
+  }
+
+  function formatMinutes(mins) {
+    const m = ((mins % 1440) + 1440) % 1440;
+    return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+  }
+
+  function shiftMinutes(utcMins) {
+    return tzMode === "bj" ? (utcMins + 480) % 1440 : utcMins;
+  }
+
+  function setTzMode(mode) {
+    tzMode = mode;
+    document.getElementById("tzBjBtn").classList.toggle("active", mode === "bj");
+    document.getElementById("tzUtcBtn").classList.toggle("active", mode === "utc");
+    renderTimeline();
+  }
+
+  function toggleAutoLog() {
+    autoLogEnabled = !autoLogEnabled;
+    const btn = document.getElementById("autoLogBtn");
+    btn.classList.toggle("active", autoLogEnabled);
+    btn.textContent = autoLogEnabled ? "⏱️ 自动刷新: 开 (3s)" : "⏸️ 自动刷新: 关";
+  }
+
+  function scrollLogBottom() {
+    const box = document.getElementById("logBox");
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function setLogLevel(lvl) {
+    logLevel = lvl;
+    document.getElementById("lvlAllBtn").classList.toggle("active", lvl === "all");
+    document.getElementById("lvlErrBtn").classList.toggle("err-active", lvl === "errors");
+    loadMacLog(true);
+  }
+
+  function onLogQueryInput() {
+    logQuery = document.getElementById("logSearchInput").value.trim();
+    if (queryTimer) clearTimeout(queryTimer);
+    queryTimer = setTimeout(() => loadMacLog(true), 260);
+  }
+
+  function onReportDateChange() {
+    selectedDate = document.getElementById("reportDateSel").value;
+    loadMacOverview();
+  }
+
+  async function copyDailyMarkdown() {
+    const md = macData?.daily_report?.markdown_report;
+    if (!md) {
+      toast("暂无可复制的日报数据", "err");
+      return;
+    }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(md);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = md;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      }
+      toast("✅ 已复制统计日报 Markdown 到剪贴板！");
+    } catch (e) {
+      toast(`复制失败: ${e.message}`, "err");
+    }
+  }
+
+  function renderDailyReport() {
+    const rep = macData?.daily_report;
+    const health = macData?.system_health;
+
+    // 日期下拉
+    const dateSel = document.getElementById("reportDateSel");
+    const dates = rep?.available_dates || [];
+    if (dates.length) {
+      dateSel.innerHTML = dates.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join("");
+      dateSel.value = selectedDate && dates.includes(selectedDate) ? selectedDate : rep.utc_date;
+    }
+
+    if (!rep) {
+      document.getElementById("kpiProgressVal").textContent = "- / -";
+      return;
+    }
+
+    const sm = rep.summary || {};
+    const compStr = sm.overall_completion_rate !== null && sm.overall_completion_rate !== undefined
+      ? `${sm.overall_completion_rate}%` : "-";
+    const succStr = sm.overall_success_rate !== null && sm.overall_success_rate !== undefined
+      ? `${sm.overall_success_rate}%` : "-";
+    const totalDone = (sm.accounts_success ?? 0) + (sm.accounts_skipped ?? 0);
+
+    document.getElementById("kpiProgressVal").textContent = `${totalDone} / ${sm.accounts_total ?? 0}`;
+    document.getElementById("kpiRateBadge").textContent = compStr === "-" ? "待统计" : `完成 ${compStr}`;
+    document.getElementById("kpiProgressBar").style.width = `${Math.min(100, Number(sm.overall_completion_rate || 0))}%`;
+    document.getElementById("kpiProgressSub").textContent =
+      `成功率 ${succStr} · 失败 ${sm.accounts_failed ?? 0} · 进行中 ${sm.accounts_running ?? 0} · 待跑 ${sm.accounts_pending ?? 0}`;
+
+    document.getElementById("kpiProjCountBadge").textContent = `启用 ${sm.enabled_projects ?? 0}/${sm.total_projects ?? 0}`;
+    const projs = Array.isArray(rep.projects) ? rep.projects : [];
+    const doneProjCnt = projs.filter(p => p.status === "SUCCESS").length;
+    const errProjCnt = projs.filter(p => p.status === "FAILED" || p.status === "PARTIAL" || p.status === "TIMEOUT").length;
+    document.getElementById("kpiLaunchVal").textContent = `运行中 ${sm.running_projects ?? 0} · 完成 ${doneProjCnt}`;
+    document.getElementById("kpiLaunchSub").textContent =
+      `今日累计启动 ${sm.total_launches ?? 0} 次 · 含异常项目 ${errProjCnt} 个`;
+
+    const fruitLines = projs.filter(p => !p.archived).map(p => {
+      const doneCnt = p.effective_done !== undefined ? p.effective_done : ((p.success ?? 0) + (p.skipped ?? 0));
+      const fruit = p.fruit_summary || (p.total > 0 ? `完成 ${doneCnt}/${p.total}` : "待执行");
+      return `<div style="display:flex;justify-content:space-between;gap:8px;">` +
+        `<span style="font-weight:600;white-space:nowrap;">${esc(p.name || p.id)}</span>` +
+        `<span class="sub-muted" style="text-align:right;">${esc(fruit)}</span>` +
+        `</div>`;
+    });
+    document.getElementById("kpiActionsVal").innerHTML = fruitLines.length
+      ? fruitLines.join("")
+      : `<span class="sub-muted">暂无项目记录</span>`;
+    document.getElementById("kpiActionsSub").textContent = `统计日: ${rep.utc_date} UTC`;
+
+    // 渲染多项目分项进度矩阵卡片
+    const matrixEl = document.getElementById("projProgressMatrix");
+    const matrixSumEl = document.getElementById("projMatrixSummary");
+    if (matrixSumEl) {
+      matrixSumEl.textContent = `共 ${projs.length} 个项目（运行中 ${sm.running_projects ?? 0} / 已完成 ${doneProjCnt} / 异常 ${errProjCnt}）`;
+    }
+    if (matrixEl) {
+      matrixEl.innerHTML = projs.map(p => {
+        const doneCnt = p.effective_done !== undefined ? p.effective_done : ((p.success ?? 0) + (p.skipped ?? 0));
+        const pct = Number(p.completion_rate || 0);
+        const failPct = p.total > 0 ? Math.min(100 - Math.min(100, pct), Math.round((p.failed || 0) / p.total * 1000) / 10) : 0;
+        const sr = (p.success_rate !== null && p.success_rate !== undefined) ? `${p.success_rate}%` : "-";
+        const badge = renderStatusPill(p.status);
+        const fruit = p.fruit_summary || "";
+        const isSel = selectedLogGroup === p.id;
+        const borderCol = isSel ? "var(--accent)" : "var(--border)";
+        const subParts = [];
+        if (p.failed > 0) subParts.push(`<span class="m-fail">失败 ${p.failed}</span>`);
+        if (p.running > 0) subParts.push(`<span class="m-run">进行中 ${p.running}</span>`);
+        if (p.pending > 0) subParts.push(`待跑 ${p.pending}`);
+        if (p.skipped > 0) subParts.push(`跳过 ${p.skipped}`);
+        const subLeft = subParts.length ? subParts.join(" · ") : (p.total > 0 ? `<span class="m-ok">全部完成</span>` : "暂无台账");
+        return `
+          <div onclick="selectLogGroup('${esc(p.id)}', true)" style="background:rgba(15,23,42,0.55);border:1px solid ${borderCol};border-radius:10px;padding:10px 12px;cursor:pointer;transition:border-color .15s;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;">
+              <div style="font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(p.name || p.id)}</div>
+              ${badge}
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:baseline;font-size:12px;margin-bottom:4px;">
+              <span><b>${doneCnt} / ${p.total ?? 0}</b> <span class="sub-muted">(${pct}%)</span></span>
+              <span class="sub-muted">成功率 ${sr}</span>
+            </div>
+            <div class="pbar-dual" style="margin:4px 0 6px;">
+              <div class="pbar-seg-ok" style="width:${Math.min(100, pct)}%"></div>
+              ${failPct > 0 ? `<div class="pbar-seg-fail" style="width:${failPct}%"></div>` : ""}
+            </div>
+            <div class="prog-meta" style="justify-content:space-between;">
+              <span>${subLeft}</span>
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(fruit)}</span>
+            </div>
+          </div>`;
+      }).join("");
+    }
+
+    if (health) {
+      document.getElementById("kpiDiskVal").textContent = `${health.disk_free_gb} GB 可用`;
+      const hasErr = Number(health.daemon_err_bytes || 0) > 0 || Number(health.monitor_err_bytes || 0) > 0;
+      const badge = document.getElementById("kpiHealthBadge");
+      badge.textContent = hasErr ? "有错误日志" : "健康";
+      badge.className = hasErr ? "pill fail" : "pill on";
+      document.getElementById("kpiHealthSub").textContent =
+        `总容量 ${health.disk_total_gb} GB (已用 ${health.disk_used_pct}%) · 守护报错 ${fmtSize(health.daemon_err_bytes)}`;
+    }
+  }
+
+  function renderTimeline() {
+    if (!localData || !localData.config) return;
+    const cfg = localData.config;
+    const scaleEl = document.getElementById("tlScale");
+    const trackEl = document.getElementById("tlTrack");
+    const alertEl = document.getElementById("tlOverlapAlert");
+    const legendEl = document.getElementById("tlLegend");
+
+    scaleEl.innerHTML = ["00:00", "04:00", "08:00", "12:00", "16:00", "20:00", "24:00"].map(t => `<span>${t}</span>`).join("");
+
+    const activeTasks = (cfg.tasks || []).filter(t => t.enabled && !t.archived);
+    let html = "";
+    for (let h = 4; h < 24; h += 4) {
+      html += `<div class="tl-grid-line" style="left:${(h / 24 * 100).toFixed(2)}%"></div>`;
+    }
+    const repMin = hmToMinutes(cfg.daily_report_utc || "12:00") ?? 720;
+    const repShifted = shiftMinutes(repMin);
+    html += `<div class="tl-report-line" style="left:${(repShifted / 1440 * 100).toFixed(2)}%"><div class="tl-report-tag">日报 ${formatMinutes(repShifted)}</div></div>`;
+
+    const slots = [];
+    if (activeTasks.length === 0) {
+      html += `<div style="padding:20px;text-align:center;color:var(--muted);font-size:12px;">暂无已启用的任务，点右上角「＋ 新增项目」添加</div>`;
+    } else {
+      activeTasks.forEach((t, idx) => {
+        const color = COLORS[idx % COLORS.length];
+        const rawUtc = hmToMinutes(t.utc_time) ?? 0;
+        const startMin = shiftMinutes(rawUtc);
+        const dur = Math.max(20, Math.min(Number(t.timeout_minutes || 60), 720));
+        slots.push({ name: t.name, start: rawUtc, dur });
+        const segs = startMin + dur <= 1440 ? [[startMin, dur]] : [[startMin, 1440 - startMin], [0, startMin + dur - 1440]];
+        html += `<div class="tl-row">`;
+        segs.forEach(([s, w]) => {
+          const leftPct = (s / 1440 * 100).toFixed(2);
+          const widthPct = Math.max(2.0, w / 1440 * 100).toFixed(2);
+          html += `<div class="tl-bar" onclick="openEditModal('${esc(t.id)}')" style="left:${leftPct}%;width:${widthPct}%;background:${color};" title="点击编辑 ${esc(t.name)} | 开始 ${formatMinutes(startMin)} | 超时 ${t.timeout_minutes}m">${esc(t.name)} (${formatMinutes(startMin)})</div>`;
+        });
+        html += `</div>`;
+      });
+    }
+    trackEl.innerHTML = html;
+
+    const occ = Array.from({ length: 1440 }, () => []);
+    slots.forEach(sl => {
+      for (let i = 0; i < sl.dur; i++) occ[(sl.start + i) % 1440].push(sl.name);
+    });
+    const pairSet = new Set();
+    occ.forEach(names => {
+      if (names.length > 1) pairSet.add([...new Set(names)].sort().join(" & "));
+    });
+    if (pairSet.size > 0) {
+      alertEl.style.display = "block";
+      alertEl.textContent = `💡 时段重叠提醒（${[...pairSet].join("；")}）：调度器会自动串行排队防撞车，但建议点击色块或用「✨ 推荐错峰时间」尽量错开耗时重叠窗口。`;
+    } else {
+      alertEl.style.display = "none";
+    }
+
+    legendEl.innerHTML = activeTasks.map((t, idx) =>
+      `<span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${COLORS[idx % COLORS.length]};margin-right:5px;"></i>${esc(t.name)}（UTC ${esc(t.utc_time)} / 北京 ${esc(t.shanghai_time)}）</span>`
+    ).join("");
+  }
+
+  function renderStatusPill(status) {
+    if (status === "RUNNING") return `<span class="pill run"><span class="dot" style="width:6px;height:6px;margin-right:1px;background:#38bdf8;box-shadow:0 0 6px #38bdf8;"></span>运行中</span>`;
+    if (status === "SUCCESS") return `<span class="pill on">✅ 已完成</span>`;
+    if (status === "PARTIAL") return `<span class="pill warn">⚠️ 部分失败</span>`;
+    if (status === "TIMEOUT") return `<span class="pill fail">⏰ 超时</span>`;
+    if (status === "FAILED") return `<span class="pill fail">❌ 失败</span>`;
+    if (status === "PAUSED") return `<span class="pill off">⚪ 已暂停</span>`;
+    if (status === "ARCHIVED") return `<span class="pill arch">📦 已归档</span>`;
+    return `<span class="pill off">⏳ 待执行</span>`;
+  }
+
+  function renderProxyTag(proxyMode, proxyProfile) {
+    const mode = String(proxyMode || (proxyProfile && proxyProfile.mode) || "local_pool").toLowerCase();
+    if (mode === "dynamic") {
+      return `<span class="arg-tag proxy-dyn" title="代理模式: dynamic (动态住宅代理)">🏠 动态住宅</span>`;
+    }
+    if (mode === "direct") {
+      return `<span class="arg-tag proxy-direct" title="代理模式: direct (本机直连)">🔗 直连</span>`;
+    }
+    const ports = (proxyProfile && proxyProfile.local_ports) ? ` (${proxyProfile.local_ports})` : "";
+    return `<span class="arg-tag proxy-pool" title="代理模式: local_pool${esc(ports)}">🌐 本地池</span>`;
+  }
+
+  function renderArgTags(argsStr, proxyMode, proxyProfile) {
+    const raw = String(argsStr || "").trim();
+    const tags = [renderProxyTag(proxyMode, proxyProfile)];
+    if (!raw) return `<div class="arg-tags">${tags.join("")}</div>`;
+    const tokens = raw.split(/\s+/).filter(Boolean);
+    for (let i = 0; i < tokens.length; i++) {
+      const tk = tokens[i];
+      if (tk === "--auto") continue;
+      if (tk === "--action" && tokens[i + 1]) {
+        tags.push(`<span class="arg-tag act">${esc(tokens[++i])}</span>`);
+      } else if (tk === "--range" && tokens[i + 1]) {
+        const rv = tokens[++i];
+        tags.push(`<span class="arg-tag">范围 ${esc(rv)}</span>`);
+      } else if ((tk === "--workers" || tk === "--threads") && tokens[i + 1]) {
+        tags.push(`<span class="arg-tag">${esc(tokens[++i])}线程</span>`);
+      } else if (tk.startsWith("--") && tokens[i + 1] && !tokens[i + 1].startsWith("--")) {
+        tags.push(`<span class="arg-tag">${esc(tk.slice(2))}=${esc(tokens[++i])}</span>`);
+      } else {
+        tags.push(`<span class="arg-tag">${esc(tk)}</span>`);
+      }
+    }
+    return `<div class="arg-tags" title="${esc(raw)}">${tags.join("")}</div>`;
+  }
+
+  function renderLocal() {
+    if (!localData || !localData.config) return;
+    const cfg = localData.config;
+    document.getElementById("clockBar").textContent = `北京时间 ${localData.shanghai_now} | ${localData.utc_now} | 推荐下一空档: ${localData.suggested_utc_time} UTC (北京 ${localData.suggested_shanghai_time})`;
+    document.getElementById("settingsSummary").textContent = `每日日报: ${cfg.daily_report_utc} UTC (北京 ${cfg.daily_report_shanghai}) | Webhook: ${cfg.webhook_url ? "已配置" : "未配置"}`;
+
+    if (localData.mac_connection && localData.mac_connection.monitor_url) {
+      const a = document.getElementById("mobileLink");
+      a.href = localData.mac_connection.monitor_url;
+      a.textContent = `📱 手机监控页 (${localData.mac_connection.host}:8766)`;
+      a.style.display = "inline-flex";
+    }
+
+    renderTimeline();
+
+    const repProjects = {};
+    ((macData && macData.daily_report && macData.daily_report.projects) || []).forEach(p => {
+      repProjects[p.id] = p;
+    });
+
+    const tbody = document.getElementById("taskTbody");
+    const tasks = cfg.tasks || [];
+    if (!tasks.length) {
+      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:24px;">暂无登记项目，请点击右上角「＋ 新增项目」</td></tr>`;
+      return;
+    }
+
+    const activeList = (macData && Array.isArray(macData.active_tasks) && macData.active_tasks.length)
+      ? macData.active_tasks
+      : (macData && macData.active_task ? [macData.active_task] : []);
+
+    tbody.innerHTML = tasks.map(t => {
+      let stBadge = `<span class="pill on">🟢 启用</span>`;
+      if (t.archived) stBadge = `<span class="pill arch">📦 归档</span>`;
+      else if (!t.enabled) stBadge = `<span class="pill off">⚪ 暂停</span>`;
+
+      const isRunningNow = activeList.some(a => a && a.task_id === t.id);
+      const rp = repProjects[t.id];
+      let progHtml = `${renderStatusPill(isRunningNow ? "RUNNING" : (t.archived ? "ARCHIVED" : (!t.enabled ? "PAUSED" : "PENDING")))}`;
+      let launchHtml = `<span class="sub-muted">0 次</span>`;
+      if (rp) {
+        // 以真实活跃进程状态为准，彻底杜绝左侧“运行中”与右侧“启动按钮”矛盾
+        let effStatus = rp.status;
+        if (isRunningNow) effStatus = "RUNNING";
+        else if (effStatus === "RUNNING") {
+          const doneFallback = rp.effective_done !== undefined ? rp.effective_done : ((rp.success || 0) + (rp.skipped || 0));
+          if (rp.total > 0 && rp.failed === 0 && doneFallback >= rp.total) effStatus = "SUCCESS";
+          else if (rp.failed > 0 && doneFallback > 0) effStatus = "PARTIAL";
+          else if (rp.failed > 0) effStatus = "FAILED";
+          else effStatus = "PENDING";
+        }
+        const statusTag = renderStatusPill(effStatus);
+        const doneCnt = rp.effective_done !== undefined ? rp.effective_done : ((rp.success || 0) + (rp.skipped || 0));
+
+        if (rp.total > 0) {
+          const pct = rp.completion_rate ?? 0;
+          const failPct = Math.min(100 - Math.min(100, pct), Math.round((rp.failed || 0) / rp.total * 1000) / 10);
+          const sr = rp.success_rate !== null && rp.success_rate !== undefined ? `${rp.success_rate}%` : "-";
+
+          // 精简副指标：仅展示有意义的信息，隐藏全为 0 的噪声
+          const metaParts = [];
+          if (sr !== "-") metaParts.push(`成功率 <b>${sr}</b>`);
+          if (rp.skipped > 0) metaParts.push(`新增 ${rp.success} · 跳过 ${rp.skipped}`);
+          if (rp.failed > 0) metaParts.push(`<span class="m-fail">失败 ${rp.failed}</span>`);
+          if (rp.running > 0) metaParts.push(`<span class="m-run">进行中 ${rp.running}</span>`);
+          if (rp.pending > 0) metaParts.push(`待跑 ${rp.pending}`);
+          if (rp.fruit_summary && rp.fruit_summary !== "待执行" && !rp.fruit_summary.startsWith("已完成") && !rp.fruit_summary.startsWith("新增")) {
+            metaParts.push(esc(rp.fruit_summary));
+          }
+
+          progHtml = `
+            <div class="prog-top">
+              ${statusTag}
+              <span class="prog-num">${doneCnt}/${rp.total}</span>
+              <span class="prog-pct">${pct}%</span>
+            </div>
+            <div class="pbar-dual">
+              <div class="pbar-seg-ok" style="width:${Math.min(100, pct)}%"></div>
+              ${failPct > 0 ? `<div class="pbar-seg-fail" style="width:${failPct}%"></div>` : ""}
+            </div>
+            <div class="prog-meta">${metaParts.join(" · ") || "等待执行"}</div>`;
+        } else {
+          progHtml = statusTag;
+        }
+
+        // 仅在非完全成功（有失败、超时或运行中告警）时显示最新错误摘要，已100%完成的项目不再显示误导性红点
+        const shouldShowErr = (effStatus === "FAILED" || effStatus === "PARTIAL" || effStatus === "TIMEOUT" || (effStatus === "RUNNING" && rp.failed > 0))
+          && rp.recent_errors && rp.recent_errors.length;
+        if (shouldShowErr) {
+          const lastErr = rp.recent_errors[rp.recent_errors.length - 1];
+          progHtml += `<div class="err-snippet" onclick="selectLogGroup('${esc(t.id)}', true, 'errors')" title="${esc(lastErr)}">⚠️ ${esc(lastErr)}</div>`;
+        }
+
+        const timeLabel = rp.last_utc_time ? `${rp.last_utc_time} UTC` : "-";
+        launchHtml = `<div><b>${rp.launch_count || 0}</b> 次</div><div class="sub-muted mono">${esc(timeLabel)}</div>`;
+      }
+
+      const rowCls = selectedLogGroup === t.id ? "row-selected" : "";
+      const toggleLabel = t.enabled ? "停用" : "启用";
+      const toggleTip = t.enabled
+        ? "仅关闭每日定时自动启动，不会终止当前正在运行的任务；要结束请点【停止】"
+        : "恢复每日定时自动启动";
+      return `
+        <tr class="${rowCls}">
+          <td>${stBadge}</td>
+          <td>
+            <span class="proj-link" onclick="selectLogGroup('${esc(t.id)}', true)">${esc(t.name)}</span>
+            <div class="mono sub-muted">${esc(t.id)} · ${esc(t.type)}</div>
+          </td>
+          <td style="white-space:nowrap;">
+            <div>北京 <b>${esc(t.shanghai_time)}</b></div>
+            <div class="mono sub-muted">${esc(t.utc_time)} UTC</div>
+          </td>
+          <td style="min-width:250px;">${progHtml}</td>
+          <td style="white-space:nowrap;">${launchHtml}</td>
+          <td style="min-width:170px;">
+            ${renderArgTags(t.args, t.proxy_mode, t.proxy_profile)}
+            <div class="sub-muted">超时 ${t.timeout_minutes}m · 重试 ${t.retry}次</div>
+          </td>
+          <td>
+            <div class="act-cell">
+              <div class="act-row">
+                <button class="btn btn-sm active" onclick="selectLogGroup('${esc(t.id)}', true)">📜 日志</button>
+                ${isRunningNow
+                  ? `<button class="btn btn-sm danger" onclick="stopActiveTask('${esc(t.id)}')" title="立即安全终止 Mac 上正在运行的该任务并释放锁">⏹ 停止</button>`
+                  : `<button class="btn btn-sm success" onclick="runOnMac('${esc(t.id)}')">▶️ 启动</button>`}
+              </div>
+              <div class="act-row">
+                <button class="btn btn-sm" onclick="openEditModal('${esc(t.id)}')">编辑</button>
+                <button class="btn btn-sm" onclick="toggleTask('${esc(t.id)}', ${!t.enabled})" title="${esc(toggleTip)}">${toggleLabel}</button>
+                ${!t.archived ? `<button class="btn btn-sm" onclick="archiveTask('${esc(t.id)}')">归档</button>` : ""}
+                <button class="btn btn-sm danger" onclick="deleteTask('${esc(t.id)}')">移除</button>
+              </div>
+            </div>
+          </td>
+        </tr>`;
+    }).join("");
+  }
+
+  function sortProjectLogEntries(entries) {
+    return [...(entries || [])].sort((a, b) => {
+      const da = String(a?.date || "");
+      const db = String(b?.date || "");
+      if (da !== db) return db.localeCompare(da);
+      const isManualA = String(a?.file || "").startsWith("manual_") ? 1 : 0;
+      const isManualB = String(b?.file || "").startsWith("manual_") ? 1 : 0;
+      if (isManualA !== isManualB) return isManualA - isManualB;
+      return Number(b?.mtime || 0) - Number(a?.mtime || 0);
+    });
+  }
+
+  function renderLogTabsAndFiles() {
+    if (!macData || !macData.online) return;
+    const pLogs = macData.project_logs || {};
+    const sysLogs = macData.system_logs || [];
+    const tasks = (localData && localData.config && localData.config.tasks) || [];
+    const activeTid = macData.active_task ? macData.active_task.task_id : "";
+
+    // 仅展示当前 projects.yaml 中已登记的现役项目（已移出或归档的历史项目如 vibe_testnet 不再占标签栏）
+    const taskIds = [];
+    const nameMap = {};
+    tasks.forEach(t => {
+      if (t.archived) return;
+      taskIds.push(t.id);
+      nameMap[t.id] = t.name;
+    });
+
+    const isValidSelection = selectedLogGroup === "__system__" || taskIds.includes(selectedLogGroup);
+    if (!logUserPickedGroup || !isValidSelection) {
+      if (activeTid && taskIds.includes(activeTid)) {
+        selectedLogGroup = activeTid;
+      } else if (isValidSelection && selectedLogGroup) {
+        // 保持当前选中
+      } else if (taskIds.length) {
+        selectedLogGroup = taskIds[0];
+      } else {
+        selectedLogGroup = "__system__";
+      }
+      if (!isValidSelection) {
+        logUserPickedFile = false;
+        selectedLogRelPath = "";
+      }
+    }
+
+    const tabsEl = document.getElementById("logTabs");
+    let tabsHtml = taskIds.map(tid => {
+      const cnt = (pLogs[tid] || []).length;
+      const isRun = activeTid === tid;
+      const isAct = selectedLogGroup === tid;
+      const dotHtml = isRun ? `<span class="dot" style="margin-right:2px;"></span>` : "";
+      return `<button class="log-tab ${isAct ? "active" : ""}" onclick="selectLogGroup('${esc(tid)}', false)">${dotHtml}${esc(nameMap[tid])} <span class="sub-muted">(${cnt})</span></button>`;
+    }).join("");
+    tabsHtml += `<button class="log-tab ${selectedLogGroup === "__system__" ? "active" : ""}" onclick="selectLogGroup('__system__', false)">🖥️ 系统守护日志 <span class="sub-muted">(${sysLogs.length})</span></button>`;
+    tabsEl.innerHTML = tabsHtml;
+
+    const currentEntries = selectedLogGroup === "__system__"
+      ? sysLogs
+      : sortProjectLogEntries(pLogs[selectedLogGroup] || []);
+    const sel = document.getElementById("logFileSelect");
+    if (!currentEntries.length) {
+      sel.innerHTML = `<option value="">(该分组暂无日志文件)</option>`;
+      selectedLogRelPath = "";
+      document.getElementById("logFileMeta").textContent = "等待任务生成专属日志...";
+    } else {
+      sel.innerHTML = currentEntries.map(e =>
+        `<option value="${esc(e.rel_path)}">${esc(e.file)} (${fmtSize(e.size_bytes)})</option>`
+      ).join("");
+      const existsInGroup = currentEntries.some(e => e.rel_path === selectedLogRelPath);
+      if (logUserPickedFile && existsInGroup) {
+        sel.value = selectedLogRelPath;
+      } else {
+        selectedLogRelPath = currentEntries[0].rel_path;
+        sel.value = selectedLogRelPath;
+      }
+      const chosen = currentEntries.find(e => e.rel_path === selectedLogRelPath) || currentEntries[0];
+      document.getElementById("logFileMeta").textContent = `当前文件: ${chosen.rel_path} · 大小 ${fmtSize(chosen.size_bytes)}`;
+    }
+  }
+
+  function selectLogGroup(groupId, scrollIntoView = true, forceLevel = null) {
+    selectedLogGroup = groupId;
+    logUserPickedGroup = true;
+    logUserPickedFile = false;
+    selectedLogRelPath = "";
+    if (forceLevel) {
+      logLevel = forceLevel;
+      document.getElementById("lvlAllBtn").classList.toggle("active", logLevel === "all");
+      document.getElementById("lvlErrBtn").classList.toggle("err-active", logLevel === "errors");
+    }
+    renderLogTabsAndFiles();
+    renderLocal();
+    loadMacLog(true);
+    if (scrollIntoView) {
+      document.getElementById("logSection").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
+  function focusActiveTaskLog() {
+    if (macData?.active_task?.task_id) {
+      selectLogGroup(macData.active_task.task_id, true);
+    }
+  }
+
+  function onLogFileChanged() {
+    logUserPickedFile = true;
+    selectedLogRelPath = document.getElementById("logFileSelect").value;
+    loadMacLog(true);
+  }
+
+  function renderMac() {
+    const cap = document.getElementById("macOnlineCap");
+    const relCap = document.getElementById("macRelCap");
+    const unsync = document.getElementById("unsyncBanner");
+    const ab = document.getElementById("activeBanner");
+    const abt = document.getElementById("activeBannerText");
+    const stopBtn = document.getElementById("stopTaskBtn");
+    const viewActBtn = document.getElementById("viewActiveLogBtn");
+
+    if (macData && macData.deploy_state) {
+      applyDeployState(macData.deploy_state);
+    }
+
+    if (!macData || !macData.online) {
+      cap.className = "capsule off";
+      cap.textContent = `Mac 离线: ${(macData && macData.error) || "连接失败"}`;
+      relCap.textContent = "当前版本: -";
+      unsync.style.display = "none";
+      ab.className = "banner idle";
+      abt.textContent = "无法读取 Mac 活跃任务状态";
+      stopBtn.style.display = "none";
+      viewActBtn.style.display = "none";
+      updateDeployButtonBadge();
+      return;
+    }
+
+    cap.className = "capsule ok";
+    cap.textContent = `Mac 在线 (${macData.architecture} · macOS ${macData.macos})`;
+    relCap.textContent = `当前版本: ${macData.current_release || "未激活"}`;
+
+    const activeList = getActiveTasksList();
+    const maxConc = macData.max_concurrent_tasks || 5;
+    if (activeList.length > 0) {
+      ab.className = "banner run";
+      const chips = activeList.map(a =>
+        `<span style="display:inline-flex;align-items:center;gap:6px;margin-right:10px;">` +
+        `<b>${esc(a.task_id)}</b><span class="sub-muted">(PID ${esc(a.pid)})</span>` +
+        `<button class="btn danger btn-sm" style="padding:1px 6px;font-size:11px;" onclick="stopActiveTask('${esc(a.task_id)}')">⏹ 停止</button>` +
+        `</span>`
+      ).join("");
+      abt.innerHTML = `<span class="dot"></span><b>Mac 并发运行中 (${activeList.length}/${maxConc})：</b> ${chips}`;
+      stopBtn.textContent = activeList.length > 1 ? "⏹️ 停止全部运行中任务" : "⏹️ 停止退出当前任务";
+      stopBtn.style.display = "inline-block";
+      viewActBtn.style.display = "inline-block";
+    } else {
+      ab.className = "banner idle";
+      abt.textContent = `Mac 当前空闲待命中 (支持最多 ${maxConc} 个任务并发) | 调度守护: ${macData.launchd_scheduler || "-"} | 手机监控: ${macData.launchd_monitor || "-"}`;
+      stopBtn.style.display = "none";
+      viewActBtn.style.display = "none";
+    }
+
+    renderSyncOverview();
+    renderDailyReport();
+    renderLogTabsAndFiles();
+    renderLocal();
+    if (document.getElementById("deployModal")?.classList.contains("open")) {
+      renderDeployModalContent(true);
+    }
+  }
+
+  async function apiJson(url, opts = {}) {
+    const resp = await fetch(url, {
+      headers: { "Content-Type": "application/json" },
+      ...opts,
+    });
+    const data = await resp.json();
+    if (!resp.ok || data.ok === false) {
+      throw new Error(data.error || data.message || `HTTP ${resp.status}`);
+    }
+    return data;
+  }
+
+  async function loadConfig() {
+    localData = await apiJson("/api/config");
+    renderLocal();
+  }
+
+  async function loadMacOverview() {
+    const q = selectedDate ? `?date=${encodeURIComponent(selectedDate)}` : "";
+    macData = await apiJson(`/api/mac/overview${q}`);
+    renderMac();
+    await loadMacLog(false);
+  }
+
+  function colorizeLogContent(raw) {
+    const clean = String(raw || "").replace(/\x1b\[[0-9;]*m/g, "");
+    const lines = clean.split(/\r?\n/);
+    return lines.map(line => {
+      if (!line) return '<span class="lg-line">&nbsp;</span>';
+      let cls = "";
+      if (/(?:❌|✗|\bERROR\b|\bFAIL\b|Traceback|Exception|HTTP 5\d\d|整号异常|计划失败|登录失败|广播失败|启动失败)/.test(line)) {
+        cls = "lg-err";
+      } else if (/(?:⚠|\bWARN\b|重试中|跳过|不通的端口|熔断|已暂停|退回待跑)/.test(line)) {
+        cls = "lg-warn";
+      } else if (/(?:✅|✓|上链成功|网络就绪|运行完成|已完成|成功|PASS|DONE)/.test(line)) {
+        cls = "lg-ok";
+      } else if (/(?:🔹|▸|➡️|🚀|ℹ️|📌|╭|├|╰|====|批次\d+|开始处理)/.test(line)) {
+        cls = "lg-step";
+      } else if (/^(?:\[\d{2}:\d{2}:\d{2}\]\s*)?·\s/.test(line)) {
+        cls = "lg-dim";
+      }
+      let html = esc(line);
+      html = html.replace(/^(\[\d{2}:\d{2}:\d{2}\]|\[\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}(?:\s*UTC)?\])/, '<span class="lg-ts">$1</span>');
+      html = html.replace(/(\[(?:\d+\/\d+\s+)?0x[0-9a-fA-F…\.]{4,}\])/g, '<span class="lg-addr">$1</span>');
+      html = html.replace(/(\[127\.0\.0\.1:\d+\])/g, '<span class="lg-tag">$1</span>');
+      return `<span class="lg-line ${cls}">${html}</span>`;
+    }).join("");
+  }
+
+  async function loadMacLog(manual = false) {
+    const relPath = document.getElementById("logFileSelect").value;
+    const nLines = document.getElementById("logLinesSelect").value || "120";
+    const box = document.getElementById("logBox");
+    if (!relPath) {
+      box.textContent = "(该分组暂无日志文件)";
+      return;
+    }
+    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    try {
+      const url = `/api/mac/logs/tail?path=${encodeURIComponent(relPath)}&lines=${encodeURIComponent(nLines)}&level=${encodeURIComponent(logLevel)}&q=${encodeURIComponent(logQuery)}`;
+      const data = await apiJson(url);
+      if (data.content) {
+        box.innerHTML = colorizeLogContent(data.content);
+      } else if (logLevel === "errors" || logQuery) {
+        box.textContent = "(当前过滤条件下暂无匹配日志行)";
+      } else {
+        box.textContent = "(日志文件为空)";
+      }
+      if (atBottom || manual) scrollLogBottom();
+    } catch (e) {
+      box.textContent = `加载日志失败: ${e.message}`;
+    }
+  }
+
+  async function refreshAll(forceCodeDiff = false) {
+    try {
+      await loadConfig();
+      await loadMacOverview();
+      loadCodeDiff(Boolean(forceCodeDiff));
+    } catch (e) {
+      toast(e.message, "err");
+    }
+  }
+
+  function closeModal(id) { document.getElementById(id).classList.remove("open"); }
+
+  function syncBjFromUtc() {
+    const m = hmToMinutes(document.getElementById("fUtc").value);
+    if (m !== null) document.getElementById("fBj").value = formatMinutes(m + 480);
+  }
+
+  function syncUtcFromBj() {
+    const m = hmToMinutes(document.getElementById("fBj").value);
+    if (m !== null) document.getElementById("fUtc").value = formatMinutes(m - 480);
+  }
+
+  function fillRecommendedSlot() {
+    if (!localData) return;
+    document.getElementById("fUtc").value = localData.suggested_utc_time || "00:15";
+    syncBjFromUtc();
+  }
+
+  function onTypeChanged() {
+    if (editingTaskId) return;
+    const tp = document.getElementById("fType").value;
+    const idVal = document.getElementById("fId").value.trim() || "demo";
+    document.getElementById("fEntry").value = tp === "node" ? `projects/${idVal}/index.js` : `projects/${idVal}/main.py`;
+    if (!document.getElementById("fArgs").value.trim()) {
+      document.getElementById("fArgs").value = tp === "node" ? "--once --range all" : "--action daily";
+    }
+  }
+
+  function applyUnregPreset() {
+    const selVal = document.getElementById("unregSelect").value;
+    if (!selVal || !localData) return;
+    const item = (localData.unregistered_dirs || []).find(x => x.id === selVal);
+    if (!item) return;
+    document.getElementById("fId").value = item.id;
+    document.getElementById("fName").value = `${item.id} 每日任务`;
+    document.getElementById("fType").value = item.type;
+    document.getElementById("fEntry").value = item.entry;
+    document.getElementById("fArgs").value = item.args;
+  }
+
+  let currentEditCliProfile = null;
+  let currentEditProxyProfile = null;
+
+  function updateProxyModeHint() {
+    const el = document.getElementById("fProxyHint");
+    if (!el) return;
+    const mode = document.getElementById("fProxyMode").value || "local_pool";
+    const prof = currentEditProxyProfile || { has_file: false, has_dynamic_config: false, local_ports: "7000-7195" };
+    if (mode === "local_pool") {
+      el.style.color = "";
+      el.textContent = `使用本地 Clash 多端口池 (${prof.local_ports || "7000-7195"})，零住宅流量成本，仅修改 proxy.json 的 mode 字段。`;
+    } else if (mode === "dynamic") {
+      if (prof.has_dynamic_config) {
+        el.style.color = "#86efac";
+        el.textContent = "已检测到该项目 proxy.json 已配置动态住宅出口，保存后将保留原有账密并热同步切换。";
+      } else {
+        el.style.color = "#fcd34d";
+        el.textContent = "⚠️ 该项目 proxy.json 尚未检测到有效动态住宅地址，切换后请确认 config/proxy.json 中的 dynamic 字段已填写。";
+      }
+    } else {
+      el.style.color = "";
+      el.textContent = "使用本机直连出站（direct），不经过 Clash 端口池与住宅代理。";
+    }
+  }
+
+  function defaultCliProfile(tp) {
+    return {
+      auto_flag: tp === "node" ? "--once" : "--auto",
+      workers_flag: "--workers",
+      supports_range: true,
+      actions: [
+        { value: "daily", label: "daily — 日常任务（默认定时流程）" },
+        { value: "query", label: "query — 查询模式" },
+        { value: "force", label: "force — 强制重跑" },
+        { value: "preflight", label: "preflight — 环境体检" },
+      ],
+    };
+  }
+
+  function populateActionSelect(selectEl, profile, includeDefaultOpt) {
+    const acts = (profile && Array.isArray(profile.actions)) ? profile.actions : [];
+    const opts = [];
+    if (includeDefaultOpt) {
+      opts.push(`<option value="__default__">沿用该项目默认排期参数</option>`);
+    }
+    for (const a of acts) {
+      opts.push(`<option value="${esc(a.value)}">${esc(a.label || a.value)}</option>`);
+    }
+    if (!includeDefaultOpt) {
+      opts.push(`<option value="">自定义（保留下方 args 原样）</option>`);
+    }
+    selectEl.innerHTML = opts.join("");
+  }
+
+  function applyCliProfileToEditModal(profile) {
+    currentEditCliProfile = profile || defaultCliProfile(document.getElementById("fType").value);
+    const sel = document.getElementById("fAction");
+    populateActionSelect(sel, currentEditCliProfile, false);
+    const wFlag = currentEditCliProfile.workers_flag || "";
+    document.getElementById("fWorkersField").style.display = wFlag ? "flex" : "none";
+    document.getElementById("fWorkersLabel").textContent = wFlag
+      ? `并发线程数（${wFlag}，0=沿用项目默认）`
+      : "并发线程数（当前项目不支持）";
+    document.getElementById("fRangeField").style.display = currentEditCliProfile.supports_range === false ? "none" : "flex";
+  }
+
+  function parseArgsFlags(argsStr) {
+    const tokens = String(argsStr || "").trim().split(/\s+/).filter(Boolean);
+    let action = "";
+    let workers = 0;
+    let range = "";
+    let hasAuto = false;
+    let hasOnce = false;
+    const extras = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if (tok === "--auto") { hasAuto = true; continue; }
+      if (tok === "--once") { hasOnce = true; continue; }
+      if (tok === "--action" && i + 1 < tokens.length) { action = tokens[++i]; continue; }
+      if (tok.startsWith("--action=")) { action = tok.slice("--action=".length); continue; }
+      if ((tok === "--workers" || tok === "--threads") && i + 1 < tokens.length) { workers = parseInt(tokens[++i], 10) || 0; continue; }
+      if (tok.startsWith("--workers=")) { workers = parseInt(tok.slice("--workers=".length), 10) || 0; continue; }
+      if (tok.startsWith("--threads=")) { workers = parseInt(tok.slice("--threads=".length), 10) || 0; continue; }
+      if (tok === "--range" && i + 1 < tokens.length) { range = tokens[++i]; continue; }
+      if (tok.startsWith("--range=")) { range = tok.slice("--range=".length); continue; }
+      extras.push(tok);
+    }
+    return { action, workers, range, hasAuto, hasOnce, extras };
+  }
+
+  function composeArgsFromFields(profile, action, workers, range, baseArgs) {
+    const prof = profile || defaultCliProfile("python");
+    const parsed = parseArgsFlags(baseArgs);
+    const out = [];
+    if (prof.auto_flag) {
+      out.push(prof.auto_flag);
+    } else if (parsed.hasOnce) {
+      out.push("--once");
+    }
+    if (action) {
+      out.push("--action", action);
+    }
+    const r = String(range || "").trim();
+    if (prof.supports_range !== false && r) {
+      out.push("--range", r);
+    }
+    const w = parseInt(workers, 10) || 0;
+    if (prof.workers_flag && w > 0) {
+      out.push(prof.workers_flag, String(w));
+    }
+    for (const ex of parsed.extras) {
+      out.push(ex);
+    }
+    return out.join(" ");
+  }
+
+  function syncControlsFromArgs() {
+    const parsed = parseArgsFlags(document.getElementById("fArgs").value);
+    const sel = document.getElementById("fAction");
+    const validVals = Array.from(sel.options).map(o => o.value);
+    sel.value = validVals.includes(parsed.action) ? parsed.action : "";
+    document.getElementById("fWorkers").value = parsed.workers > 0 ? parsed.workers : 0;
+    document.getElementById("fRange").value = parsed.range || "";
+  }
+
+  function syncArgsFromControls() {
+    const action = document.getElementById("fAction").value;
+    const workers = document.getElementById("fWorkers").value;
+    const range = document.getElementById("fRange").value;
+    const curArgs = document.getElementById("fArgs").value;
+    document.getElementById("fArgs").value = composeArgsFromFields(currentEditCliProfile, action, workers, range, curArgs);
+  }
+
+  function openNewModal(useSuggested) {
+    editingTaskId = null;
+    document.getElementById("taskModalTitle").textContent = "＋ 新增每日任务";
+    const fId = document.getElementById("fId");
+    fId.disabled = false;
+    fId.value = "";
+    document.getElementById("fName").value = "";
+    document.getElementById("fType").value = "python";
+    document.getElementById("fEntry").value = "";
+    applyCliProfileToEditModal(defaultCliProfile("python"));
+    document.getElementById("fArgs").value = "--auto --action daily --range all";
+    syncControlsFromArgs();
+    document.getElementById("fTimeout").value = 60;
+    document.getElementById("fRetry").value = 1;
+    currentEditProxyProfile = { mode: "local_pool", has_file: false, has_dynamic_config: false, local_ports: "7000-7195" };
+    document.getElementById("fProxyMode").value = "local_pool";
+    updateProxyModeHint();
+    document.getElementById("fUtc").value = (useSuggested && localData) ? localData.suggested_utc_time : (localData?.suggested_utc_time || "00:15");
+    syncBjFromUtc();
+
+    const unregs = (localData && localData.unregistered_dirs) || [];
+    const unregRow = document.getElementById("unregRow");
+    const unregSel = document.getElementById("unregSelect");
+    if (unregs.length) {
+      unregRow.style.display = "flex";
+      unregSel.innerHTML = `<option value="">-- 请选择尚未登记的目录 --</option>` + unregs.map(u => `<option value="${esc(u.id)}">${esc(u.id)} (${esc(u.entry)})</option>`).join("");
+    } else {
+      unregRow.style.display = "none";
+    }
+    document.getElementById("taskModal").classList.add("open");
+  }
+
+  function openNewModalWithSuggested() { openNewModal(true); }
+
+  function openEditModal(tid) {
+    const t = ((localData && localData.config && localData.config.tasks) || []).find(x => x.id === tid);
+    if (!t) return;
+    editingTaskId = tid;
+    document.getElementById("taskModalTitle").textContent = `✏️ 编辑项目: ${tid}`;
+    document.getElementById("unregRow").style.display = "none";
+    const fId = document.getElementById("fId");
+    fId.value = t.id;
+    fId.disabled = true;
+    document.getElementById("fName").value = t.name;
+    document.getElementById("fType").value = t.type;
+    document.getElementById("fEntry").value = t.entry;
+    applyCliProfileToEditModal(t.cli_profile || defaultCliProfile(t.type));
+    document.getElementById("fArgs").value = t.args;
+    syncControlsFromArgs();
+    document.getElementById("fUtc").value = t.utc_time;
+    syncBjFromUtc();
+    document.getElementById("fTimeout").value = t.timeout_minutes;
+    document.getElementById("fRetry").value = t.retry;
+    currentEditProxyProfile = t.proxy_profile || { mode: t.proxy_mode || "local_pool", has_file: false, has_dynamic_config: false, local_ports: "7000-7195" };
+    const pSel = document.getElementById("fProxyMode");
+    const targetMode = String(t.proxy_mode || currentEditProxyProfile.mode || "local_pool").toLowerCase();
+    pSel.value = ["local_pool", "dynamic", "direct"].includes(targetMode) ? targetMode : "local_pool";
+    updateProxyModeHint();
+    document.getElementById("taskModal").classList.add("open");
+  }
+
+  function formatHotSyncSuffix(data) {
+    const hs = data && data.mac_hot_sync;
+    const ps = data && data.mac_proxy_sync;
+    if (hs && hs.synced && ps && ps.synced) return "（排期与代理模式已实时同步到 Mac ✅）";
+    if (hs && hs.synced && ps && !ps.synced) return "（排期已同步 Mac ✅，代理模式热同步失败请检查）";
+    if (hs && hs.synced) return "（已自动实时同步到 Mac ✅）";
+    return "（本地已保存，Mac 离线或待同步）";
+  }
+
+  async function hotSyncConfigOnly() {
+    const startedAt = Date.now();
+    renderDeployStatusBanner({
+      kind: "info",
+      title: "⏳ 正在秒级热同步排期配置到 Mac...",
+      detail: "仅更新排期表 projects.yaml，不中断正在运行的任务",
+      closable: false,
+    });
+    try {
+      const res = await apiJson("/api/mac/sync-config", { method: "POST" });
+      const sec = ((Date.now() - startedAt) / 1000).toFixed(1);
+      const msg = res.message || "已实时同步排期配置到 Mac ✅";
+      renderDeployStatusBanner({
+        kind: "ok",
+        title: `✅ 排期配置热同步完成（耗时 ${sec}s · ${formatNowClock()}）`,
+        detail: msg,
+        persist: true,
+      });
+      toast(msg, "ok", 6000);
+      await loadMacOverview();
+    } catch (e) {
+      const sec = ((Date.now() - startedAt) / 1000).toFixed(1);
+      renderDeployStatusBanner({
+        kind: "err",
+        title: `❌ 排期配置热同步失败（耗时 ${sec}s · ${formatNowClock()}）`,
+        detail: e.message || "未知错误",
+        persist: true,
+      });
+      toast(e.message, "err", 7000);
+    }
+  }
+
+  async function submitTaskForm() {
+    const body = {
+      id: document.getElementById("fId").value.trim(),
+      name: document.getElementById("fName").value.trim(),
+      type: document.getElementById("fType").value,
+      entry: document.getElementById("fEntry").value.trim(),
+      args: document.getElementById("fArgs").value.trim(),
+      utc_time: document.getElementById("fUtc").value.trim(),
+      shanghai_time: document.getElementById("fBj").value.trim(),
+      timeout_minutes: Number(document.getElementById("fTimeout").value),
+      retry: Number(document.getElementById("fRetry").value),
+      proxy_mode: document.getElementById("fProxyMode").value || "local_pool",
+    };
+    try {
+      if (editingTaskId) {
+        localData = await apiJson(`/api/tasks/${encodeURIComponent(editingTaskId)}`, { method: "PUT", body: JSON.stringify(body) });
+        toast(`已更新项目 \`${editingTaskId}\` ${formatHotSyncSuffix(localData)}`);
+      } else {
+        localData = await apiJson("/api/tasks", { method: "POST", body: JSON.stringify(body) });
+        toast(`已添加项目 \`${body.id}\` ${formatHotSyncSuffix(localData)}`);
+      }
+      closeModal("taskModal");
+      renderLocal();
+      loadMacOverview();
+      loadCodeDiff(true);
+    } catch (e) {
+      toast(e.message, "err");
+    }
+  }
+
+  async function toggleTask(tid, enabled) {
+    try {
+      localData = await apiJson(`/api/tasks/${encodeURIComponent(tid)}/toggle`, { method: "POST", body: JSON.stringify({ enabled }) });
+      toast(`已${enabled ? "启用" : "停用"} \`${tid}\` 的每日定时排期 ${formatHotSyncSuffix(localData)}`);
+      renderLocal();
+      loadMacOverview();
+      loadCodeDiff(true);
+    } catch (e) { toast(e.message, "err"); }
+  }
+
+  async function archiveTask(tid) {
+    if (!confirm(`确认归档并停用项目 \`${tid}\`？（源码和 Mac 数据不会删除）`)) return;
+    try {
+      localData = await apiJson(`/api/tasks/${encodeURIComponent(tid)}/archive`, { method: "POST" });
+      toast(`已归档 \`${tid}\` ${formatHotSyncSuffix(localData)}`);
+      renderLocal();
+      loadMacOverview();
+      loadCodeDiff(true);
+    } catch (e) { toast(e.message, "err"); }
+  }
+
+  async function deleteTask(tid) {
+    if (!confirm(`确认从排期表移除 \`${tid}\`？（硬盘上的项目源码文件夹完整保留）`)) return;
+    try {
+      localData = await apiJson(`/api/tasks/${encodeURIComponent(tid)}`, { method: "DELETE" });
+      toast(`已从排期表移除 \`${tid}\` ${formatHotSyncSuffix(localData)}`);
+      renderLocal();
+      loadMacOverview();
+      loadCodeDiff(true);
+    } catch (e) { toast(e.message, "err"); }
+  }
+
+  function openSettingsModal() {
+    if (!localData || !localData.config) return;
+    const u = localData.config.daily_report_utc || "12:00";
+    document.getElementById("sReportUtc").value = u;
+    const m = hmToMinutes(u);
+    document.getElementById("sReportBj").value = m !== null ? formatMinutes(m + 480) : "?";
+    document.getElementById("sWebhook").value = localData.config.webhook_url || "";
+    document.getElementById("sReportUtc").oninput = () => {
+      const mm = hmToMinutes(document.getElementById("sReportUtc").value);
+      document.getElementById("sReportBj").value = mm !== null ? formatMinutes(mm + 480) : "?";
+    };
+    document.getElementById("settingsModal").classList.add("open");
+  }
+
+  async function submitSettings() {
+    try {
+      localData = await apiJson("/api/settings", {
+        method: "PUT",
+        body: JSON.stringify({
+          daily_report_utc: document.getElementById("sReportUtc").value.trim(),
+          webhook_url: document.getElementById("sWebhook").value.trim(),
+        }),
+      });
+      closeModal("settingsModal");
+      toast(`已更新全局日报设置 ${formatHotSyncSuffix(localData)}`);
+      renderLocal();
+      loadMacOverview();
+    } catch (e) { toast(e.message, "err"); }
+  }
+
+  let codeDiffData = null;
+  let codeDiffLoading = false;
+  let deployStateData = null;
+  let deployPollTimerId = null;
+  let lastFailedDeployOnly = null;
+  let lastSeenDeployFinishedAt = 0;
+  let lastSeenDeployStatus = "idle";
+
+  function getActiveTasksList() {
+    if (!macData || !macData.online) return [];
+    if (Array.isArray(macData.active_tasks) && macData.active_tasks.length) return macData.active_tasks;
+    return macData.active_task ? [macData.active_task] : [];
+  }
+
+  function formatTsClock(tsSec) {
+    const num = Number(tsSec || 0);
+    if (!num) return "-";
+    const d = new Date(num * 1000);
+    const pad = n => String(n).padStart(2, "0");
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  }
+
+  function formatNowClock() {
+    const d = new Date();
+    const pad = n => String(n).padStart(2, "0");
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  }
+
+  function getEnabledTasks() {
+    const tasks = (localData && localData.config && localData.config.tasks) || [];
+    return tasks.filter(t => Boolean(t.enabled) && !Boolean(t.archived));
+  }
+
+  function getAllPendingSyncProjects() {
+    const enabledSet = new Set(getEnabledTasks().map(t => t.id));
+    const set = new Set();
+    const cfgChanged = (macData && macData.config_diff && macData.config_diff.changed_projects) || [];
+    for (const id of cfgChanged) {
+      if (enabledSet.has(id)) set.add(id);
+    }
+    if (codeDiffData && codeDiffData.available && Array.isArray(codeDiffData.changed_projects)) {
+      for (const id of codeDiffData.changed_projects) {
+        if (enabledSet.has(id)) set.add(id);
+      }
+    }
+    return [...set];
+  }
+
+  async function loadCodeDiff(forceRefresh = false) {
+    if (codeDiffLoading && !forceRefresh) return codeDiffData;
+    codeDiffLoading = true;
+    try {
+      const q = forceRefresh ? "?refresh=1" : "";
+      codeDiffData = await apiJson(`/api/mac/code-diff${q}`);
+    } catch (e) {
+      codeDiffData = { available: false, error: e.message || "代码差异检测失败", projects: {}, changed_projects: [] };
+    } finally {
+      codeDiffLoading = false;
+      renderSyncOverview();
+      updateDeployButtonBadge();
+      if (document.getElementById("deployModal")?.classList.contains("open")) {
+        renderDeployModalContent(true);
+      }
+    }
+    return codeDiffData;
+  }
+
+  function updateDeployButtonBadge() {
+    const btn = document.getElementById("deployBtn");
+    if (!btn) return;
+    const st = deployStateData || {};
+    if (st.status === "running") {
+      btn.disabled = true;
+      btn.className = "btn primary";
+      const sec = Math.floor(Number(st.elapsed_sec || 0));
+      btn.textContent = `⏳ 同步中 (${sec}s)...`;
+      return;
+    }
+    btn.disabled = false;
+    if (st.status === "queued" || (st.queue && st.queue.active)) {
+      const q = st.queue || {};
+      const cntText = q.full_all ? "全量" : `${(q.projects || []).length}项`;
+      btn.className = "btn purple";
+      btn.textContent = `⏰ 已排队等空闲 (${cntText})`;
+      return;
+    }
+    if (!macData || !macData.online) {
+      btn.className = "btn primary";
+      btn.textContent = "🚀 同步到 Mac";
+      return;
+    }
+    const pendingProjs = getAllPendingSyncProjects();
+    const coreChanged = Boolean(codeDiffData && codeDiffData.available && codeDiffData.core && codeDiffData.core.changed);
+    const cfgDiff = !macData.config_in_sync;
+    const hasPending = pendingProjs.length > 0 || coreChanged || cfgDiff;
+    if (hasPending) {
+      const n = pendingProjs.length || (coreChanged ? 1 : 0);
+      btn.className = "btn primary";
+      btn.textContent = n > 0 ? `🚀 同步到 Mac (${n} 待同步)` : "🚀 同步到 Mac (配置待同步)";
+    } else if (codeDiffData && codeDiffData.available) {
+      btn.className = "btn synced";
+      btn.textContent = "✅ 已与 Mac 同步";
+    } else {
+      btn.className = "btn primary";
+      btn.textContent = "🚀 同步到 Mac";
+    }
+  }
+
+  function renderSyncOverview() {
+    const unsync = document.getElementById("unsyncBanner");
+    const headline = document.getElementById("unsyncHeadline");
+    const diffListEl = document.getElementById("unsyncDiffList");
+    const hotBtn = document.getElementById("hotSyncConfigBtn");
+    const syncChangedBtn = document.getElementById("syncChangedBtn");
+    if (!unsync || !diffListEl) return;
+
+    if (!macData || !macData.online) {
+      unsync.style.display = "none";
+      updateDeployButtonBadge();
+      return;
+    }
+
+    const cfgOutOfSync = !macData.config_in_sync;
+    const codeAvail = Boolean(codeDiffData && codeDiffData.available);
+    const codeChangedProjs = codeAvail && Array.isArray(codeDiffData.changed_projects) ? codeDiffData.changed_projects : [];
+    const coreInfo = codeAvail && codeDiffData.core ? codeDiffData.core : { changed: false, changed_count: 0, sample_files: [] };
+    const hasCodeDiff = codeChangedProjs.length > 0 || Boolean(coreInfo.changed);
+
+    if (!cfgOutOfSync && !hasCodeDiff) {
+      unsync.style.display = "none";
+      updateDeployButtonBadge();
+      return;
+    }
+
+    // 若已在队列中且覆盖了全部待同步项，横幅改为更柔和的提示，避免两个横幅打架
+    unsync.style.display = "flex";
+    const activeTasks = getActiveTasksList();
+    const isBusy = activeTasks.length > 0;
+    const busyNames = activeTasks.map(a => a.task_id).filter(Boolean).join(", ");
+
+    if (headline) {
+      if (cfgOutOfSync && hasCodeDiff) {
+        headline.innerHTML = `⚠️ <b>检测到本地代码改动与排期差异</b>${isBusy ? `（Mac 当前正在运行 <b>${esc(busyNames)}</b>，建议点右侧排队等空闲自动同步）` : "（同步后在 Mac 生效）"}：`;
+      } else if (hasCodeDiff) {
+        headline.innerHTML = `🟠 <b>检测到本地代码已修改，尚未同步到 Mac</b>${isBusy ? `（Mac 当前正在运行 <b>${esc(busyNames)}</b>，可一键排队等任务结束自动同步）` : ""}：`;
+      } else {
+        headline.innerHTML = `⚠️ <b>检测到排期配置与 Mac 不一致</b>（点「秒级同步排期」立即生效，不打断运行中任务）：`;
+      }
+    }
+
+    const lines = [];
+    if (hasCodeDiff) {
+      const projMap = (codeDiffData && codeDiffData.projects) || {};
+      const nameById = {};
+      ((localData && localData.config && localData.config.tasks) || []).forEach(t => { nameById[t.id] = t.name; });
+      for (const pid of codeChangedProjs) {
+        const pi = projMap[pid] || {};
+        const nm = nameById[pid] && nameById[pid] !== pid ? ` (${nameById[pid]})` : "";
+        const sample = (pi.sample_files || []).slice(0, 3).join(", ");
+        const sampleHtml = sample ? ` <span class="mono" style="opacity:0.8;">[${esc(sample)}${(pi.changed_count || 0) > 3 ? " …" : ""}]</span>` : "";
+        const tag = pi.status === "new" ? `Mac 尚未部署，共 ${pi.changed_count || 0} 个文件` : `代码有 ${pi.changed_count || 0} 个文件改动`;
+        lines.push(`<div>• <b>${esc(pid)}</b>${esc(nm)}：${tag}${sampleHtml}</div>`);
+      }
+      if (coreInfo.changed) {
+        const cs = (coreInfo.sample_files || []).slice(0, 3).join(", ");
+        lines.push(`<div>• <b>工厂底座/控制层</b>：有 ${coreInfo.changed_count || 0} 个文件更新${cs ? ` <span class="mono" style="opacity:0.8;">[${esc(cs)}]</span>` : ""}</div>`);
+      }
+    }
+    if (cfgOutOfSync) {
+      const items = (macData.config_diff && Array.isArray(macData.config_diff.items)) ? macData.config_diff.items : [];
+      if (items.length) {
+        for (const it of items) {
+          lines.push(`<div>• <b>排期 · ${esc(it.scope)}</b>${it.name && it.name !== it.scope ? ` (${esc(it.name)})` : ""}：${esc(it.summary)}</div>`);
+        }
+      } else {
+        lines.push(`<div>• <b>排期配置</b>：本地与 Mac 的 projects.yaml 存在差异</div>`);
+      }
+    }
+    diffListEl.innerHTML = lines.join("");
+
+    if (hotBtn) hotBtn.style.display = cfgOutOfSync ? "inline-block" : "none";
+    const allPendingProjs = getAllPendingSyncProjects();
+    if (syncChangedBtn) {
+      if (allPendingProjs.length > 0 || coreInfo.changed) {
+        syncChangedBtn.style.display = "inline-block";
+        const labelProjs = allPendingProjs.length ? allPendingProjs.join(", ") : "基础控制层";
+        if (isBusy) {
+          syncChangedBtn.className = "btn purple btn-sm";
+          syncChangedBtn.textContent = `⏰ 排队等空闲同步 (${labelProjs})`;
+        } else {
+          syncChangedBtn.className = "btn primary btn-sm";
+          syncChangedBtn.textContent = `🚀 一键同步差异 (${labelProjs})`;
+        }
+      } else {
+        syncChangedBtn.style.display = "none";
+      }
+    }
+    updateDeployButtonBadge();
+  }
+
+  function renderDeployModalContent(preserveChecked = false) {
+    const allTasks = (localData && localData.config && localData.config.tasks) || [];
+    const tasks = allTasks.filter(t => Boolean(t.enabled) && !Boolean(t.archived));
+    const skippedTasks = allTasks.filter(t => !Boolean(t.enabled) || Boolean(t.archived));
+    const prevChecked = new Set();
+    if (preserveChecked) {
+      document.querySelectorAll(".deploy-proj-cb:checked").forEach(cb => prevChecked.add(cb.value));
+    }
+
+    const cfgChanged = new Set((macData && macData.config_diff && macData.config_diff.changed_projects) || []);
+    const codeAvail = Boolean(codeDiffData && codeDiffData.available);
+    const codeProjMap = (codeDiffData && codeDiffData.projects) || {};
+    const codeChanged = new Set(codeAvail && Array.isArray(codeDiffData.changed_projects) ? codeDiffData.changed_projects : []);
+    const queuedSet = new Set((deployStateData && deployStateData.queue && deployStateData.queue.active && !deployStateData.queue.full_all) ? (deployStateData.queue.projects || []) : []);
+    const queuedAll = Boolean(deployStateData && deployStateData.queue && deployStateData.queue.active && deployStateData.queue.full_all);
+
+    // 顶部 Mac 忙碌/差异状态提示栏
+    const hintEl = document.getElementById("deployModalMacHint");
+    const activeTasks = getActiveTasksList();
+    const isBusy = activeTasks.length > 0;
+    const queueBtn = document.getElementById("deployModalQueueBtn");
+    const nowBtn = document.getElementById("deployModalNowBtn");
+    if (hintEl) {
+      if (!macData || !macData.online) {
+        hintEl.className = "banner err";
+        hintEl.innerHTML = `🔴 Mac 当前离线，无法立即同步或检测差异。`;
+      } else if (isBusy) {
+        const names = activeTasks.map(a => `<b>${esc(a.task_id)}</b>(PID ${esc(a.pid)})`).join("、");
+        hintEl.className = "banner warn";
+        hintEl.innerHTML = `<div>🟡 Mac 当前正在运行 ${names}，<b>现在立即同步会被安全拦截</b>（防中断任务）。<br/>推荐勾选项目后点下方 <b>「⏰ 排队：等空闲自动同步」</b>，任务结束后后台自动发版、不用记着回来点！</div>`;
+      } else if (codeDiffLoading && !codeAvail) {
+        hintEl.className = "banner info";
+        hintEl.innerHTML = `🔍 Mac 当前空闲，正在比对启用中项目的本地代码与 Mac 线上版本差异...`;
+      } else if (codeAvail && codeDiffData.in_sync && macData.config_in_sync) {
+        hintEl.className = "banner ok";
+        hintEl.innerHTML = `✅ <b>全部启用中项目代码与 Mac 当前版本 (${esc(macData.current_release || "-")}) 完全一致</b>，无需重复同步（如需强推可手动勾选）。`;
+      } else {
+        const diffCnt = getAllPendingSyncProjects().length;
+        const coreChanged = Boolean(codeAvail && codeDiffData.core && codeDiffData.core.changed);
+        hintEl.className = "banner info";
+        hintEl.innerHTML = `🟢 Mac 当前空闲，可随时同步。${diffCnt > 0 ? `已检测到 <b>${diffCnt}</b> 个启用中项目有本地改动` : ""}${coreChanged ? `${diffCnt > 0 ? "，且" : ""}工厂基础控制层有更新` : ""}。`;
+      }
+    }
+    if (queueBtn && nowBtn) {
+      queueBtn.className = isBusy ? "btn purple" : "btn";
+      nowBtn.className = isBusy ? "btn" : "btn primary";
+      nowBtn.textContent = isBusy ? "⚡ 强行尝试立即同步" : "🚀 仅同步已勾选项目";
+    }
+
+    const box = document.getElementById("deployProjectList");
+    const toolbar = document.getElementById("deploySelectToolbar");
+    const diffBtn = document.getElementById("deploySelectDiffBtn");
+    const skippedNote = skippedTasks.length
+      ? `<div class="sub-muted" style="padding:6px 4px 0;font-size:11px;">⚪ 已自动忽略 ${skippedTasks.length} 个停用/归档项目（${esc(skippedTasks.map(x => x.id).join("、"))}），不再扫描与同步。</div>`
+      : "";
+    if (!tasks.length) {
+      if (toolbar) toolbar.style.display = "none";
+      box.innerHTML = `<div class="sub-muted">当前面板没有启用中的项目（停用、归档或移除的项目不再扫描同步）。</div>${skippedNote}`;
+      return;
+    }
+
+    let totalDiffCount = 0;
+    const rowsHtml = tasks.map(t => {
+      const pi = codeProjMap[t.id] || null;
+      const hasCodeMod = codeChanged.has(t.id);
+      const hasCfgMod = cfgChanged.has(t.id);
+      const isDiff = hasCodeMod || hasCfgMod;
+      if (isDiff) totalDiffCount += 1;
+
+      const badges = [];
+      if (hasCodeMod && pi) {
+        const tip = (pi.sample_files || []).join("\n");
+        if (pi.status === "new") {
+          badges.push(`<span class="pill warn" style="font-size:11px;" title="${esc(tip)}">🆕 未部署 (${pi.changed_count || 0}文件)</span>`);
+        } else {
+          badges.push(`<span class="pill warn" style="font-size:11px;" title="${esc(tip)}">🟠 核心代码改 ${pi.changed_count || 0} 文件</span>`);
+        }
+      }
+      if (hasCfgMod) {
+        badges.push(`<span class="pill warn" style="font-size:11px;">⚙️ 排期差异</span>`);
+      }
+      if (queuedAll || queuedSet.has(t.id)) {
+        badges.push(`<span class="pill arch" style="font-size:11px;">⏰ 已排队</span>`);
+      }
+      if (!isDiff && codeAvail) {
+        if (pi && pi.status === "base_only") {
+          const btip = (pi.base_sample_files || []).join("\n");
+          badges.push(`<span class="pill off" style="font-size:11px;" title="仅通用底座有微调，业务代码无改动：\n${esc(btip)}">🔹 仅底座微调 (${pi.base_changed_count || 0})</span>`);
+        } else {
+          const lastAt = pi && pi.last_synced_at ? ` · ${formatTsClock(pi.last_synced_at)}` : "";
+          badges.push(`<span class="pill on" style="font-size:11px;">✅ 已同步最新${esc(lastAt)}</span>`);
+        }
+      } else if (!isDiff && !codeAvail) {
+        badges.push(`<span class="pill off" style="font-size:11px;">待检测</span>`);
+      }
+
+      const rowBorder = isDiff ? "rgba(245,158,11,0.45)" : "var(--border)";
+      return `
+        <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid ${rowBorder};border-radius:8px;cursor:pointer;">
+          <span style="display:flex;align-items:center;gap:8px;min-width:0;">
+            <input type="checkbox" class="deploy-proj-cb" value="${esc(t.id)}" data-diff="${isDiff ? "1" : "0"}" />
+            <span><b>${esc(t.name)}</b> <span class="mono sub-muted">(${esc(t.id)})</span></span>
+          </span>
+          <span style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;">${badges.join("")}</span>
+        </label>`;
+    }).join("");
+
+    if (toolbar) toolbar.style.display = "flex";
+    if (diffBtn) {
+      diffBtn.style.display = totalDiffCount > 0 ? "inline-block" : "none";
+      diffBtn.textContent = `仅选有差异 (${totalDiffCount})`;
+    }
+    box.innerHTML = rowsHtml + skippedNote;
+
+    if (preserveChecked && prevChecked.size > 0) {
+      document.querySelectorAll(".deploy-proj-cb").forEach(cb => {
+        if (prevChecked.has(cb.value)) cb.checked = true;
+      });
+    }
+  }
+
+  function openDeployModal() {
+    renderDeployModalContent(false);
+    document.getElementById("deployModal").classList.add("open");
+    loadCodeDiff(true);
+  }
+
+  async function refreshDeployModalDiff() {
+    toast("🔍 正在重新比对本地与 Mac 代码差异...", "ok", 2200);
+    await loadCodeDiff(true);
+    renderDeployModalContent(true);
+  }
+
+  function setDeploySelection(mode) {
+    document.querySelectorAll(".deploy-proj-cb").forEach(cb => {
+      if (mode === "all") cb.checked = true;
+      else if (mode === "none") cb.checked = false;
+      else if (mode === "diff") cb.checked = cb.dataset.diff === "1";
+    });
+  }
+
+  async function deployChangedOnly() {
+    const changed = getAllPendingSyncProjects();
+    await deployToMac(changed);
+  }
+
+  async function deployOrQueueChanged() {
+    const changed = getAllPendingSyncProjects();
+    const isBusy = getActiveTasksList().length > 0;
+    if (isBusy) {
+      await queueDeployToMac(changed);
+    } else {
+      await deployToMac(changed);
+    }
+  }
+
+  function isSelectionAlreadySynced(picked, fullAll) {
+    if (!macData || !macData.online || !macData.config_in_sync) return false;
+    if (!codeDiffData || !codeDiffData.available) return false;
+    const baseOnlySet = new Set(Array.isArray(codeDiffData.base_only_projects) ? codeDiffData.base_only_projects : []);
+    if (fullAll) return Boolean(codeDiffData.in_sync) && baseOnlySet.size === 0;
+    const changedSet = new Set(getAllPendingSyncProjects());
+    return picked.every(id => !changedSet.has(id) && !baseOnlySet.has(id));
+  }
+
+  async function submitDeployModal(fullAll, enqueueMode = false) {
+    let picked = [];
+    if (!fullAll) {
+      picked = Array.from(document.querySelectorAll(".deploy-proj-cb:checked")).map(el => el.value);
+      if (!picked.length) {
+        toast("请至少勾选 1 个要同步的项目，或点击全量同步", "err");
+        return;
+      }
+    }
+
+    if (isSelectionAlreadySynced(picked, fullAll)) {
+      const targetName = fullAll ? "全部项目" : picked.join(", ");
+      const ok = confirm(`✅ 检测到「${targetName}」与 Mac 当前线上版本完全一致，无需重复同步。\n\n确认仍要强制重新同步吗？`);
+      if (!ok) return;
+    }
+
+    closeModal("deployModal");
+    if (enqueueMode) {
+      await queueDeployToMac(fullAll ? [] : picked);
+    } else {
+      await deployToMac(fullAll ? [] : picked);
+    }
+  }
+
+  function renderDeployStatusBanner({
+    kind = "info",
+    title = "",
+    detail = "",
+    retryOnly = null,
+    busyOnly = null,
+    showQueueActions = false,
+    stepNum = 0,
+    closable = true,
+  } = {}) {
+    const el = document.getElementById("deployStatusBanner");
+    const titleEl = document.getElementById("deployStatusTitle");
+    const detailEl = document.getElementById("deployStatusDetail");
+    const stepBar = document.getElementById("deployStepBar");
+    const queueErrBtn = document.getElementById("deployQueueFromErrBtn");
+    const runQueueBtn = document.getElementById("deployRunQueueNowBtn");
+    const cancelQueueBtn = document.getElementById("deployCancelQueueBtn");
+    const retryBtn = document.getElementById("deployRetryBtn");
+    const closeBtn = document.getElementById("deployCloseBtn");
+    if (!el || !titleEl || !detailEl) return;
+
+    el.className = `banner ${kind}`;
+    titleEl.textContent = title;
+    detailEl.textContent = detail || "";
+    detailEl.style.display = detail ? "block" : "none";
+
+    if (stepBar) {
+      if (stepNum > 0) {
+        const steps = ["1. 打包校验", "2. SSH 上传", "3. Mac 原子切换"];
+        stepBar.innerHTML = steps.map((label, idx) => {
+          const i = idx + 1;
+          const cls = i < stepNum ? "done" : (i === stepNum ? "now" : "");
+          return `<span class="sync-step ${cls}">${i < stepNum ? "✓ " : ""}${label}</span>`;
+        }).join("");
+        stepBar.style.display = "flex";
+      } else {
+        stepBar.style.display = "none";
+      }
+    }
+
+    lastFailedDeployOnly = retryOnly !== null ? retryOnly : (busyOnly !== null ? busyOnly : null);
+    if (queueErrBtn) queueErrBtn.style.display = busyOnly !== null ? "inline-block" : "none";
+    if (runQueueBtn) runQueueBtn.style.display = showQueueActions ? "inline-block" : "none";
+    if (cancelQueueBtn) cancelQueueBtn.style.display = showQueueActions ? "inline-block" : "none";
+    if (retryBtn) retryBtn.style.display = retryOnly !== null ? "inline-block" : "none";
+    if (closeBtn) closeBtn.style.display = closable ? "inline-block" : "none";
+    el.style.display = "flex";
+  }
+
+  function stopDeployPolling() {
+    if (deployPollTimerId) {
+      clearInterval(deployPollTimerId);
+      deployPollTimerId = null;
+    }
+  }
+
+  function startDeployPolling() {
+    if (deployPollTimerId) return;
+    deployPollTimerId = setInterval(async () => {
+      try {
+        const data = await apiJson("/api/mac/deploy/status");
+        if (data && data.deploy_state) {
+          applyDeployState(data.deploy_state);
+        }
+      } catch (_) {}
+    }, 1000);
+  }
+
+  function applyDeployState(st) {
+    if (!st || typeof st !== "object") return;
+    const prevStatus = lastSeenDeployStatus;
+    deployStateData = st;
+    lastSeenDeployStatus = st.status || "idle";
+
+    const bannerEl = document.getElementById("deployStatusBanner");
+    const only = Array.isArray(st.only) ? st.only : [];
+    const scopeText = st.scope_text || (only.length ? `仅项目: ${only.join(", ")}` : "全量全部项目");
+
+    if (st.status === "running") {
+      const sec = Math.floor(Number(st.elapsed_sec || 0));
+      const trigTag = st.triggered_by === "auto_queue" ? "[预约自动同步] " : "";
+      renderDeployStatusBanner({
+        kind: "info",
+        title: `⏳ ${trigTag}正在同步到 Mac（${scopeText}）… 已耗时 ${sec}s`,
+        detail: st.phase || "正在打包、上传并执行 Mac 端原子切换",
+        stepNum: Number(st.phase_step || 1),
+        closable: false,
+      });
+      startDeployPolling();
+      updateDeployButtonBadge();
+      return;
+    }
+
+    // 非 running 状态第一时间停掉 1s 轮询，彻底根绝旧定时器覆盖已完成横幅的竞态 Bug
+    stopDeployPolling();
+
+    if (st.status === "queued") {
+      const q = st.queue || {};
+      const qScope = q.full_all ? "全量全部项目" : `仅项目: ${(q.projects || []).join(", ") || "-"}`;
+      const waitList = Array.isArray(q.waiting_tasks) && q.waiting_tasks.length
+        ? `等待运行中任务结束：${q.waiting_tasks.join("、")}`
+        : "正在确认 Mac 空闲状态，空闲后立即自动同步";
+      const lastChk = q.last_check_at ? ` · 上次自动检测 ${formatTsClock(q.last_check_at)}` : "";
+      renderDeployStatusBanner({
+        kind: "queue",
+        title: `⏰ 已排队等待空闲自动同步（${qScope}）`,
+        detail: `${waitList}${lastChk}（保持本管理面板开启，任务结束后将自动同步，无需人工值守）`,
+        showQueueActions: true,
+        closable: false,
+      });
+      updateDeployButtonBadge();
+      return;
+    }
+
+    if (st.status === "done") {
+      const rid = st.release_id || "-";
+      const elapsed = Number(st.elapsed_sec || 0).toFixed(1);
+      const clock = formatTsClock(st.finished_at);
+      const trigPrefix = st.triggered_by === "auto_queue" ? "预约空闲自动同步" : "同步到 Mac ";
+      const okTitle = `✅ ${trigPrefix}已完成！（${scopeText} · 新版本 ${rid} · 耗时 ${elapsed}s · ${clock}）`;
+      const okDetail = (st.message || "").trim() || `Mac 当前版本已原子切换为 ${rid}`;
+      renderDeployStatusBanner({
+        kind: "ok",
+        title: okTitle,
+        detail: okDetail,
+        closable: true,
+      });
+
+      const finAt = Number(st.finished_at || 0);
+      if (finAt > lastSeenDeployFinishedAt && prevStatus === "running") {
+        lastSeenDeployFinishedAt = finAt;
+        toast(`✅ ${trigPrefix}完成！已激活 ${rid}（${scopeText}）`, "ok", 7000);
+        loadMacOverview();
+        loadCodeDiff(true);
+      } else if (finAt > lastSeenDeployFinishedAt) {
+        lastSeenDeployFinishedAt = finAt;
+      }
+      updateDeployButtonBadge();
+      return;
+    }
+
+    if (st.status === "error") {
+      const elapsed = Number(st.elapsed_sec || 0).toFixed(1);
+      const clock = formatTsClock(st.finished_at);
+      const isBusy = Boolean(st.busy_blocked);
+      const busyDesc = Array.isArray(st.busy_tasks) && st.busy_tasks.length
+        ? `当前运行中任务：${st.busy_tasks.join("、")}。点击右侧【⏰ 改为等任务结束自动同步】即可后台托管，再也不怕忘！`
+        : (st.message || "未知错误");
+      renderDeployStatusBanner({
+        kind: isBusy ? "warn" : "err",
+        title: isBusy
+          ? `⚠️ 同步暂停：Mac 正有任务在运行（${scopeText} · 未中断任务 · ${clock}）`
+          : `❌ 同步到 Mac 失败（${scopeText} · 耗时 ${elapsed}s · ${clock}）`,
+        detail: isBusy ? busyDesc : (st.message || "未知错误"),
+        retryOnly: only,
+        busyOnly: isBusy ? only : null,
+        closable: true,
+      });
+
+      const finAt = Number(st.finished_at || 0);
+      if (finAt > lastSeenDeployFinishedAt && prevStatus === "running") {
+        lastSeenDeployFinishedAt = finAt;
+        toast(isBusy ? "⚠️ Mac 有任务在跑，可一键点击顶部【改为等任务结束自动同步】" : `❌ 同步失败: ${st.message || "未知错误"}`, "err", 7500);
+        loadMacOverview();
+      } else if (finAt > lastSeenDeployFinishedAt) {
+        lastSeenDeployFinishedAt = finAt;
+      }
+      updateDeployButtonBadge();
+      return;
+    }
+
+    // idle
+    if (bannerEl) bannerEl.style.display = "none";
+    updateDeployButtonBadge();
+  }
+
+  async function dismissDeployStatus() {
+    const el = document.getElementById("deployStatusBanner");
+    if (el) el.style.display = "none";
+    lastFailedDeployOnly = null;
+    try { localStorage.removeItem("af_last_deploy_status_v1"); } catch (_) {}
+    try {
+      const res = await apiJson("/api/mac/deploy/dismiss", { method: "POST" });
+      if (res && res.deploy_state) applyDeployState(res.deploy_state);
+    } catch (_) {}
+  }
+
+  async function restoreDeployStatusBanner() {
+    // 清理早期版本遗留在 localStorage 里可能卡死的状态，改由服务端状态机唯一权威提供
+    try { localStorage.removeItem("af_last_deploy_status_v1"); } catch (_) {}
+    try {
+      const data = await apiJson("/api/mac/deploy/status");
+      if (data && data.deploy_state) {
+        if (data.deploy_state.finished_at) {
+          lastSeenDeployFinishedAt = Number(data.deploy_state.finished_at);
+        }
+        applyDeployState(data.deploy_state);
+      }
+    } catch (_) {}
+  }
+
+  async function retryLastDeploy() {
+    if (lastFailedDeployOnly === null) return;
+    await deployToMac(lastFailedDeployOnly);
+  }
+
+  async function queueLastFailedDeploy() {
+    if (lastFailedDeployOnly === null) return;
+    await queueDeployToMac(lastFailedDeployOnly);
+  }
+
+  async function queueDeployToMac(onlyList = []) {
+    const only = Array.isArray(onlyList) ? onlyList.filter(Boolean) : [];
+    const waitingTasks = getActiveTasksList().map(a => `${a.task_id || "?"}(PID=${a.pid || "?"})`);
+    try {
+      const res = await apiJson("/api/mac/deploy/queue", {
+        method: "POST",
+        body: JSON.stringify({ only, waiting_tasks: waitingTasks }),
+      });
+      if (res && res.deploy_state) {
+        applyDeployState(res.deploy_state);
+      }
+      toast(res.message || "⏰ 已加入等待队列，任务结束后将自动同步到 Mac", "ok", 6000);
+    } catch (e) {
+      toast(`加入队列失败: ${e.message}`, "err", 6000);
+    }
+  }
+
+  async function runQueuedDeployNow() {
+    const q = (deployStateData && deployStateData.queue) || {};
+    const only = q.full_all ? [] : (Array.isArray(q.projects) ? q.projects : []);
+    await deployToMac(only);
+  }
+
+  async function cancelDeployQueue() {
+    try {
+      const res = await apiJson("/api/mac/deploy/cancel-queue", { method: "POST" });
+      if (res && res.deploy_state) applyDeployState(res.deploy_state);
+      toast("已取消预约空闲自动同步", "ok", 4000);
+    } catch (e) {
+      toast(`取消排队失败: ${e.message}`, "err");
+    }
+  }
+
+  async function deployToMac(onlyList = []) {
+    const only = Array.isArray(onlyList) ? onlyList.filter(Boolean) : [];
+    try {
+      const payload = { async: true, ...(only.length ? { only } : {}) };
+      const res = await apiJson("/api/mac/deploy", { method: "POST", body: JSON.stringify(payload) });
+      if (res && res.deploy_state) {
+        applyDeployState(res.deploy_state);
+      } else {
+        startDeployPolling();
+      }
+    } catch (e) {
+      toast(`无法启动同步: ${e.message}`, "err", 7000);
+      try {
+        const st = await apiJson("/api/mac/deploy/status");
+        if (st && st.deploy_state) applyDeployState(st.deploy_state);
+      } catch (_) {}
+    }
+  }
+
+  async function rollbackMac() {
+    if (!confirm("确认将 Mac 原子回滚到上一个发布版本 (previous)？")) return;
+    const startedAt = Date.now();
+    renderDeployStatusBanner({
+      kind: "info",
+      title: "⏳ 正在将 Mac 原子回滚到上一版本 (previous)...",
+      detail: "请稍候，完成后会在此处提示",
+      closable: false,
+    });
+    try {
+      const res = await apiJson("/api/mac/rollback", { method: "POST" });
+      const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
+      const msg = res.message || "已回滚到上一版本";
+      renderDeployStatusBanner({
+        kind: "ok",
+        title: `✅ Mac 已回滚到上一版本（耗时 ${elapsed}s · ${formatNowClock()}）`,
+        detail: msg,
+        closable: true,
+        persist: true,
+      });
+      toast(msg, "ok", 6500);
+      await loadMacOverview();
+    } catch (e) {
+      const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
+      renderDeployStatusBanner({
+        kind: "err",
+        title: `❌ Mac 回滚失败（耗时 ${elapsed}s · ${formatNowClock()}）`,
+        detail: e.message || "未知错误",
+        closable: true,
+        persist: true,
+      });
+      toast(`回滚失败: ${e.message}`, "err", 7000);
+    }
+  }
+
+  let runningModalTask = null;
+
+  function runOnMac(tid) {
+    const t = ((localData && localData.config && localData.config.tasks) || []).find(x => x.id === tid)
+      || { id: tid, name: tid, type: "python", args: "--auto --range all" };
+    runningModalTask = t;
+    const prof = t.cli_profile || defaultCliProfile(t.type || "python");
+    document.getElementById("runModalTitle").textContent = `🚀 启动 Mac 任务: ${t.name || tid} (${tid})`;
+    populateActionSelect(document.getElementById("rAction"), prof, true);
+    document.getElementById("rAction").value = "__default__";
+
+    const wFlag = prof.workers_flag || "";
+    document.getElementById("rWorkersField").style.display = wFlag ? "flex" : "none";
+    document.getElementById("rWorkersLabel").textContent = wFlag
+      ? `本次并发线程数（${wFlag}，0=默认）`
+      : "本次并发线程数";
+    document.getElementById("rRangeField").style.display = prof.supports_range === false ? "none" : "flex";
+
+    const parsed = parseArgsFlags(t.args || "");
+    document.getElementById("rWorkers").value = parsed.workers > 0 ? parsed.workers : 0;
+    document.getElementById("rRange").value = parsed.range || "";
+    document.getElementById("rOverrideArgs").value = "";
+    document.getElementById("runModal").classList.add("open");
+  }
+
+  function syncRunOverrideArgs() {
+    if (!runningModalTask) return;
+    const prof = runningModalTask.cli_profile || defaultCliProfile(runningModalTask.type || "python");
+    const act = document.getElementById("rAction").value;
+    const w = parseInt(document.getElementById("rWorkers").value, 10) || 0;
+    const r = document.getElementById("rRange").value.trim();
+    const baseParsed = parseArgsFlags(runningModalTask.args || "");
+    const baseW = baseParsed.workers > 0 ? baseParsed.workers : 0;
+    const baseR = baseParsed.range || "";
+    if (act === "__default__" && w === baseW && r === baseR) {
+      document.getElementById("rOverrideArgs").value = "";
+      return;
+    }
+    const finalAction = act === "__default__" ? (baseParsed.action || "daily") : act;
+    document.getElementById("rOverrideArgs").value = composeArgsFromFields(
+      prof,
+      finalAction,
+      w,
+      r,
+      runningModalTask.args || ""
+    );
+  }
+
+  async function submitRunModal() {
+    if (!runningModalTask) return;
+    const tid = runningModalTask.id;
+    const overrideArgs = document.getElementById("rOverrideArgs").value.trim();
+    try {
+      const payload = overrideArgs ? { id: tid, override_args: overrideArgs } : { id: tid };
+      const res = await apiJson("/api/mac/run", { method: "POST", body: JSON.stringify(payload) });
+      closeModal("runModal");
+      toast(res.message || `已在 Mac 启动 \`${tid}\``);
+      selectLogGroup(tid, false);
+      await loadMacOverview();
+    } catch (e) { toast(e.message, "err"); }
+  }
+
+  async function stopActiveTask(tid = "") {
+    const target = String(tid || "").trim();
+    const tip = target
+      ? `⚠️ 确认立即安全停止退出 Mac 上正在运行的 \`${target}\` 及其子进程？（其他并行任务与守护进程不受影响）`
+      : "⚠️ 确认立即安全停止退出 Mac 当前全部正在运行的任务及其子进程？（24h 守护进程不会被关闭）";
+    if (!confirm(tip)) return;
+    try {
+      const payload = target ? { id: target } : {};
+      const res = await apiJson("/api/mac/stop", { method: "POST", body: JSON.stringify(payload) });
+      toast(res.message || "已停止退出任务");
+      await loadMacOverview();
+    } catch (e) { toast(e.message, "err"); }
+  }
+
+  // ===== 标签页生命周期心跳（用于「无黑窗一键启动监控面板」关闭浏览器后自动退出后台进程）=====
+  const PANEL_CLIENT_ID = `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  let panelLeaveSent = false;
+
+  function sendPanelHeartbeat() {
+    panelLeaveSent = false;
+    try {
+      fetch("/api/panel/heartbeat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ client_id: PANEL_CLIENT_ID }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch (_) {}
+  }
+
+  function notifyPanelLeave() {
+    if (panelLeaveSent) return;
+    panelLeaveSent = true;
+    const payload = JSON.stringify({ client_id: PANEL_CLIENT_ID });
+    try {
+      if (navigator.sendBeacon) {
+        const blob = new Blob([payload], { type: "application/json" });
+        navigator.sendBeacon("/api/panel/client-leave", blob);
+        return;
+      }
+    } catch (_) {}
+    try {
+      fetch("/api/panel/client-leave", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+        keepalive: true,
+      }).catch(() => {});
+    } catch (_) {}
+  }
+
+  window.addEventListener("pagehide", notifyPanelLeave);
+  window.addEventListener("beforeunload", notifyPanelLeave);
+  window.addEventListener("pageshow", () => sendPanelHeartbeat());
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") sendPanelHeartbeat();
+  });
+  sendPanelHeartbeat();
+  setInterval(sendPanelHeartbeat, 4000);
+
+  restoreDeployStatusBanner();
+  refreshAll();
+  setInterval(() => {
+    if (autoLogEnabled && macData && macData.online) loadMacOverview();
+  }, 3000);
+</script>
+</body>
+</html>

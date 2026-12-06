@@ -1,0 +1,25 @@
+# Runtime data (contains SQLite DB, secrets, and logs — NEVER commit)
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local env & auth files
+.env
+.env.*
+cookies.json
+storage_state.json
+login_qr.png
+
+# macOS
+.DS_Store
+
+# User cloned repos under projects/ (keep demo project)
+projects/*
+!projects/demo_api_checker/

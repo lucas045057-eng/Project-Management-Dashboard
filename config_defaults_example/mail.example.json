@@ -1,0 +1,19 @@
+{
+  "_说明": "邮箱验证码接收配置（支持小水滴/不急点网页与旧接口双通道及休眠邮箱唤醒）。",
+  "enabled": false,
+  "provider": "bujidian",
+  "emails_file": "emails.txt",
+  "bujidian": {
+    "web_auth": "",
+    "server_node": "4",
+    "client_id": "",
+    "auth_code": "",
+    "sender": "",
+    "fetch_num": 5,
+    "wake_on_timeout": true,
+    "wake_wait_seconds": 3
+  },
+  "wait_seconds": 30,
+  "poll_interval_seconds": 6,
+  "code_patterns": []
+}

@@ -1,0 +1,24 @@
+{
+  "_说明": "Turnstile / CF5秒盾 打码配置：支持按需自动拉起本机(Win/Mac)打码服务、空闲超时自动关闭及云端兜底。",
+  "enabled": true,
+  "providers": ["local", "2captcha", "yescaptcha", "capsolver"],
+  "pass_proxy": true,
+  "match_ua": true,
+  "retries": 2,
+  "timeout_seconds": 120,
+  "local": {
+    "url": "http://127.0.0.1:3000",
+    "type": "cftoken",
+    "auto_start": true,
+    "on_demand": true,
+    "shutdown_on_exit": true,
+    "idle_shutdown_seconds": 300,
+    "windows_dir": "",
+    "mac_dir": "~/auto-factory/shared/cf-clearance-scraper-main"
+  },
+  "online": {
+    "twocaptcha": { "api_key": "", "pass_proxy": true },
+    "yescaptcha": { "api_key": "" },
+    "capsolver": { "api_key": "" }
+  }
+}

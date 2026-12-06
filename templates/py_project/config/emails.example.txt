@@ -1,0 +1,2 @@
+# 每行填入一个接码邮箱（支持 邮箱----密码----client_id----auth_code 或标签格式）。
+example@domain.com----在此填入邮箱密码

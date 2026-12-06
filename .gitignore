@@ -1,0 +1,73 @@
+# ============================================================
+# Auto-Factory Open Starter — 防敏感泄露与运行态忽略规则
+# ============================================================
+
+# 个人双机连接信息（请勿提交真实 IP 与用户名，仅保留 mac_connection.example.json）
+mac_connection.json
+
+# 敏感密钥与环境变量
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.token
+oauth_state.json
+mcp_secrets.json
+
+# 真实配置与隐私台账（各项目 config/ 与 data/ 仅放行示例模板）
+projects/*/config/*
+!projects/*/config/*.example.*
+!projects/*/config/*.示例.*
+!projects/*/config/*_template.*
+!projects/*/config/.gitkeep
+projects/*/data/*
+!projects/*/data/*.example.*
+!projects/*/data/*.示例.*
+!projects/*/data/*_template.*
+!projects/*/data/.gitkeep
+
+# 研发抓包与临时调试脏区（严禁入库）
+projects/*/_dev/
+!templates/py_project/_dev/captures/README.md
+!templates/py_project/_dev/test_files/README.md
+!templates/js_project/_dev/captures/README.md
+!templates/js_project/_dev/test_files/README.md
+
+# 运行态、日志、数据库与本地缓存
+logs/
+_logs_archive/
+.runtime/
+dist_群发包/
+dist_releases/
+incoming/
+releases/
+shared/
+deploy.lock/
+config_defaults/
+live_clash_ports.json
+port_map.json
+hub/data/
+*.log
+*.sqlite
+*.db
+*.db-shm
+*.db-wal
+*.har
+*.pcap
+*.bak
+*.bak-*
+*.tmp
+
+# Python / Node / IDE / OS 产物
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+node_modules/
+.DS_Store
+._*
+Thumbs.db
+.idea/
+.vscode/

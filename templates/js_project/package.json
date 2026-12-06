@@ -1,0 +1,14 @@
+{
+  "name": "auto-factory-js-template",
+  "version": "2.0.0",
+  "description": "Node.js Web3 Automation Template (Auto-Factory V2)",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "auto": "node index.js --once --action daily --range all",
+    "preflight": "node tools/preflight.js"
+  },
+  "dependencies": {
+    "ethers": "^6.13.4"
+  }
+}

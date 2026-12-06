@@ -1,0 +1,8 @@
+{
+  "mac_host": "192.168.1.100",
+  "mac_user": "your_mac_username",
+  "mac_port": 22,
+  "root_dir": "~/auto-factory",
+  "sync_secret_files": false,
+  "secret_allowlist": []
+}
