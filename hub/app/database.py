@@ -26,7 +26,7 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "log_retention_days": "14",
     "billing_display_currency": "USD",
     "billing_default_fx_usdcny": "6.6740",
-    "billing_auto_gas_sync_enabled": "true",
+    "billing_auto_gas_sync_enabled": "false",
     "billing_auto_gas_sync_minutes": "720",
 }
 

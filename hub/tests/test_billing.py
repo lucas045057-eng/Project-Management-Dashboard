@@ -1129,7 +1129,8 @@ tasks:
 
     ov = client.get("/api/billing/overview").json()
     ags = ov["meta"]["auto_gas_sync"]
-    assert ags["enabled"] is True
+    assert ags["enabled"] is False
+    assert hub_scheduler.scheduler.get_job("sys_billing_gas_sync") is None
     assert ags["interval_minutes"] == 720
     assert ags["last_run"]["projects_checked"] == 1
     assert ags["last_run"]["total_synced"] == 1
@@ -1144,12 +1145,13 @@ tasks:
     assert res2.json()["total_already_synced"] == 1
     assert len(rpc_calls) == 0
 
-    # Verify scheduler job toggle & settings update
+    # Verify scheduler job toggle & settings update (opt-in)
     assert client.put(
         "/api/settings",
         json={"billing_auto_gas_sync_enabled": True, "billing_auto_gas_sync_minutes": "60"},
     ).status_code == 200
     assert hub_scheduler.scheduler.get_job("sys_billing_gas_sync") is not None
+    assert client.get("/api/billing/overview").json()["meta"]["auto_gas_sync"]["enabled"] is True
 
     assert client.put(
         "/api/settings",
@@ -1162,3 +1164,168 @@ tasks:
         json={"billing_auto_gas_sync_enabled": True, "billing_auto_gas_sync_minutes": "0"},
     ).status_code == 200
     assert hub_scheduler.scheduler.get_job("sys_billing_gas_sync") is None
+
+
+def test_atomic_layout_billing_detection_and_rpc_scan(billing_env, monkeypatch):
+    client, af_root = billing_env
+    from app import billing as billing_mod
+    from app import billing_rpc
+
+    billing_mod._AF_DETECT_CACHE.clear()
+    tx_atomic = "0x" + "7" * 64
+    (af_root / "projects.yaml").unlink(missing_ok=True)
+    (af_root / "current" / "projects" / "AtomicMainnet" / "app").mkdir(parents=True)
+    (af_root / "shared" / "projects" / "AtomicMainnet" / "data").mkdir(parents=True)
+    (af_root / "current" / "projects.yaml").write_text(
+        'timezone: "UTC"\ntasks:\n  - id: "AtomicMainnet"\n    name: "AtomicMainnet"\n'
+        '    enabled: true\n    type: "python"\n    entry: "projects/AtomicMainnet/main.py"\n',
+        encoding="utf-8",
+    )
+    (af_root / "current" / "projects" / "AtomicMainnet" / "app" / "chain.py").write_text(
+        "CHAIN_ID = 56\neth_sendRawTransaction\n",
+        encoding="utf-8",
+    )
+    (af_root / "shared" / "projects" / "AtomicMainnet" / "data" / "accounts.csv").write_text(
+        f"Index,CheckInTxHash\n1,{tx_atomic}\n",
+        encoding="utf-8",
+    )
+
+    net, sym, has_tx = billing_mod._detect_af_project_profile("AtomicMainnet")
+    assert (net, sym, has_tx) == ("BSC", "BNB", True)
+
+    class FakeResp:
+        def __init__(self, data):
+            self._data = data
+            self.status_code = 200
+            self.headers = {}
+            self.content = b"{}"
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._data
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def _handle(self, body):
+            m = body["method"]
+            if m == "eth_chainId":
+                return {"jsonrpc": "2.0", "id": body["id"], "result": hex(56)}
+            if m == "eth_getTransactionReceipt":
+                return {
+                    "jsonrpc": "2.0",
+                    "id": body["id"],
+                    "result": {
+                        "transactionHash": tx_atomic,
+                        "blockNumber": "0x20",
+                        "blockHash": "0x" + "e" * 64,
+                        "from": "0x1234",
+                        "gasUsed": hex(21000),
+                        "effectiveGasPrice": hex(1_000_000_000),
+                        "status": "0x1",
+                    },
+                }
+            if m == "eth_getBlockByNumber":
+                return {"jsonrpc": "2.0", "id": body["id"], "result": {"hash": "0x" + "e" * 64, "timestamp": hex(1796515200)}}
+            return {"jsonrpc": "2.0", "id": body["id"], "result": None}
+
+        def post(self, url, json=None, headers=None):
+            if isinstance(json, list):
+                return FakeResp([self._handle(x) for x in json])
+            return FakeResp(self._handle(json))
+
+    monkeypatch.setattr(billing_rpc.httpx, "Client", FakeClient)
+    res = client.post("/api/billing/gas/sync-all")
+    assert res.status_code == 200
+    assert res.json()["projects_checked"] == 1
+    assert res.json()["total_synced"] == 1
+
+
+def test_auto_gas_sync_advances_cursor_past_empty_batch(billing_env, monkeypatch):
+    client, af_root = billing_env
+    from app import billing as billing_mod
+    from app import billing_rpc
+
+    billing_mod._AF_DETECT_CACHE.clear()
+    tx_missing = "0x" + "a" * 64
+    tx_valid = "0x" + "b" * 64
+    (af_root / "projects.yaml").write_text(
+        'timezone: "UTC"\ntasks:\n  - id: "CursorProj"\n    name: "CursorProj"\n'
+        '    enabled: true\n    type: "python"\n    entry: "projects/CursorProj/main.py"\n',
+        encoding="utf-8",
+    )
+    pdir = af_root / "projects" / "CursorProj"
+    (pdir / "app").mkdir(parents=True)
+    (pdir / "data").mkdir(parents=True)
+    (pdir / "app" / "chain.py").write_text("CHAIN_ID = 56\neth_sendRawTransaction\n", encoding="utf-8")
+    (pdir / "data" / "accounts.csv").write_text(
+        f"Index,CheckInTxHash\n1,{tx_missing}\n2,{tx_valid}\n",
+        encoding="utf-8",
+    )
+
+    class FakeResp:
+        def __init__(self, data):
+            self._data = data
+            self.status_code = 200
+            self.headers = {}
+            self.content = b"{}"
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._data
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def _handle(self, body):
+            m = body["method"]
+            if m == "eth_chainId":
+                return {"jsonrpc": "2.0", "id": body["id"], "result": hex(56)}
+            if m == "eth_getTransactionReceipt":
+                h = body["params"][0].lower()
+                if h == tx_missing:
+                    return {"jsonrpc": "2.0", "id": body["id"], "result": None}
+                return {
+                    "jsonrpc": "2.0",
+                    "id": body["id"],
+                    "result": {
+                        "transactionHash": tx_valid,
+                        "blockNumber": "0x21",
+                        "blockHash": "0x" + "f" * 64,
+                        "from": "0x1234",
+                        "gasUsed": hex(21000),
+                        "effectiveGasPrice": hex(1_000_000_000),
+                        "status": "0x1",
+                    },
+                }
+            if m == "eth_getBlockByNumber":
+                return {"jsonrpc": "2.0", "id": body["id"], "result": {"hash": "0x" + "f" * 64, "timestamp": hex(1796515200)}}
+            return {"jsonrpc": "2.0", "id": body["id"], "result": None}
+
+        def post(self, url, json=None, headers=None):
+            if isinstance(json, list):
+                return FakeResp([self._handle(x) for x in json])
+            return FakeResp(self._handle(json))
+
+    monkeypatch.setattr(billing_rpc.httpx, "Client", FakeClient)
+    summary = billing_rpc.sync_all_mainnet_projects_gas(max_batches_per_project=3, max_txs_per_batch=1, trigger="manual")
+    assert summary["total_not_found"] == 1
+    assert summary["total_synced"] == 1

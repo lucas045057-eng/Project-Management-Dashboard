@@ -139,8 +139,8 @@ class HubScheduler:
             replace_existing=True,
         )
 
-        # 4. Periodic auto Gas sync for real mainnet projects
-        gas_sync_enabled = str(settings.get("billing_auto_gas_sync_enabled") or "true").strip().lower() == "true"
+        # 4. Periodic auto Gas sync for real mainnet projects (opt-in by default for privacy)
+        gas_sync_enabled = str(settings.get("billing_auto_gas_sync_enabled") or "false").strip().lower() == "true"
         try:
             gas_sync_mins = int(settings.get("billing_auto_gas_sync_minutes") or "0")
         except ValueError:

@@ -233,22 +233,37 @@ def _resolve_project_data_dir(source_key: str) -> Path:
     if not key or "/" in key or "\\" in key or ".." in key or "\x00" in key:
         raise ValueError(f"无效的项目目录标识: {source_key}")
 
+    root_dir = autofactory.AUTO_FACTORY_ROOT
     shared_dir = os.environ.get("AUTO_FACTORY_SHARED_DIR", "").strip()
-    if not shared_dir and _is_remote_monitor_url(autofactory.MONITOR_BASE_URL):
+    local_shared = root_dir / "shared"
+    if not shared_dir and not local_shared.is_dir() and _is_remote_monitor_url(autofactory.MONITOR_BASE_URL):
         raise ValueError(
             "当前面板连接了远端监控节点且未配置共享数据目录，无法直接扫描远端数据，请改用「手动粘贴 TxHash」同步"
         )
 
-    candidates: list[Path] = []
+    candidates: list[tuple[Path, Path]] = []
     if shared_dir:
-        candidates.append(Path(shared_dir) / "projects" / key / "data")
-    candidates.append(autofactory.AUTO_FACTORY_ROOT / "projects" / key / "data")
+        sb = Path(shared_dir).expanduser()
+        candidates.append((sb / "projects", sb / "projects" / key / "data"))
+    if local_shared.is_dir():
+        candidates.append((local_shared / "projects", local_shared / "projects" / key / "data"))
+    cur_base = autofactory._current_dir(root_dir)
+    if cur_base != root_dir:
+        candidates.append((cur_base / "projects", cur_base / "projects" / key / "data"))
+    candidates.append((root_dir / "projects", root_dir / "projects" / key / "data"))
 
-    for cand in candidates:
+    for proj_base, cand in candidates:
         if cand.exists():
-            if not cand.is_dir() or cand.is_symlink():
+            proj_parent = cand.parent
+            if proj_parent.is_symlink() or not cand.is_dir() or cand.is_symlink():
                 raise ValueError(f"项目数据目录不可用或为符号链接: {cand}")
-            return cand.resolve(strict=True)
+            resolved_base = proj_base.resolve(strict=True)
+            resolved_cand = cand.resolve(strict=True)
+            try:
+                resolved_cand.relative_to(resolved_base)
+            except ValueError as exc:
+                raise ValueError(f"项目数据目录越界: {cand}") from exc
+            return resolved_cand
     raise ValueError(f"未找到项目 {key} 的 data/ 运行目录")
 
 
@@ -1029,9 +1044,12 @@ def sync_all_mainnet_projects_gas(
                     p_errors.extend(str(e) for e in res["errors"][:5])
 
                 next_cur = res.get("next_cursor")
-                if not res.get("has_more") or next_cur is None or b_synced <= 0:
+                if not res.get("has_more") or next_cur is None:
                     break
-                cursor = int(next_cur)
+                next_cur_int = int(next_cur)
+                if b_synced <= 0 and next_cur_int <= cursor:
+                    break
+                cursor = next_cur_int
 
             total_synced += p_synced
             total_already_synced += p_already

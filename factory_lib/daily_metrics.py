@@ -29,6 +29,10 @@ _WARN_KEYWORDS = ("⚠️", "WARN", "WARNING", "警告")
 _SUMMARY_HINT_WORDS = ("完成", "台账", "汇总", "摘要", "跳过")
 _ZERO_FAIL_RE = re.compile(r"(?:失败\s*[:=：]?\s*0(?!\d)|❌\s*失败\s*0(?!\d))")
 _REAL_EXC_RE = re.compile(r"\b(?:Traceback|Exception|ERROR|TIMEOUT)\b")
+_CN_SUCCESS_VALUES = frozenset({"已完成", "完成", "已签到", "已处理", "成功", "SUCCESS", "DONE", "OK", "COMPLETED"})
+_CN_FAILED_VALUES = frozenset({"失败", "异常", "部分完成", "FAILED", "ERROR", "PARTIAL"})
+_CN_RUNNING_VALUES = frozenset({"进行中", "运行中", "RUNNING"})
+_CN_SKIPPED_VALUES = frozenset({"跳过", "已跳过", "冷却中", "SKIPPED", "SKIP", "COOLDOWN"})
 AUTH_HINT_RE = re.compile(
     r"(\[AUTH_EXPIRED\]|登录已过期|登录过期|登录失效|重新登录|cookie.{0,12}(失效|过期|invalid|expired)|"
     r"token.{0,12}(失效|过期|invalid|expired)|session.{0,12}(expired|invalid)|"
@@ -249,7 +253,13 @@ def _classify_cn_skip(row: Mapping[str, Any]) -> str:
     return "skipped_done"
 
 
-def _classify_english_status(row: Mapping[str, Any], check_date: str, *, strict_date: bool) -> str:
+def _classify_english_status(
+    row: Mapping[str, Any],
+    check_date: str,
+    *,
+    strict_date: bool,
+    is_daily_csv: bool = False,
+) -> str:
     skip_reason = str(row.get("SkipReason") or "").strip()
     if skip_reason:
         return "skipped_other"
@@ -261,12 +271,14 @@ def _classify_english_status(row: Mapping[str, Any], check_date: str, *, strict_
     if not st:
         return "pending"
     if strict_date and check_date:
-        if st in (f"DONE_{check_date}", f"SUCCESS_{check_date}"):
+        if st in (f"DONE_{check_date}", f"SUCCESS_{check_date}") or (is_daily_csv and st in ("DONE", "SUCCESS")):
             return "success"
-        if st in (f"FAILED_{check_date}", f"PARTIAL_{check_date}"):
+        if st in (f"FAILED_{check_date}", f"PARTIAL_{check_date}") or (is_daily_csv and st in ("FAILED", "PARTIAL")):
             return "failed"
         if st == f"SKIPPED_{check_date}":
             return "skipped_done"
+        if is_daily_csv and st == "SKIPPED":
+            return _classify_cn_skip(row)
         if st == "RUNNING":
             return "running"
         return "pending"
@@ -290,12 +302,17 @@ def summarize_project_csv(
     *,
     range_filter: Optional[IndexRangeFilter] = None,
 ) -> Optional[dict[str, Any]]:
-    """只读聚合项目每日 CSV 台账或标准 accounts.csv 进度与动作次数（绝不返回地址或敏感列）。"""
+    """只读聚合项目每日 CSV 台账或标准 accounts.csv 进度与动作次数（绝不返回地址或敏感列）。
+
+    当提供 `range_filter`（源自 `projects.yaml` 的 `--range` 参数）时，仅统计配置范围内的账号行，
+    防止将未启用范围的钱包误计入分母导致完成率失真。
+    """
     csv_path = Path(csv_path)
     if not csv_path.is_file():
         return None
 
     total = 0
+    raw_total = 0
     success = 0
     failed = 0
     running = 0
@@ -307,6 +324,7 @@ def summarize_project_csv(
     invites_total = 0
     actions = {"发币": 0, "买入": 0, "卖出": 0, "清仓": 0}
     check_date = str(target_date or datetime.now(timezone.utc).strftime("%Y-%m-%d")).strip()
+    is_daily_csv = bool(_DATE_IN_NAME_RE.search(csv_path.name))
 
     try:
         with open(csv_path, encoding="utf-8-sig", newline="", errors="replace") as fp:
@@ -317,6 +335,7 @@ def summarize_project_csv(
             idx_col = next((c for c in _INDEX_COLUMN_CANDIDATES if c in fields), None)
 
             for row_no, row in enumerate(reader, start=1):
+                raw_total += 1
                 if range_filter is not None:
                     row_idx = row_no
                     if idx_col is not None:
@@ -328,22 +347,25 @@ def summarize_project_csv(
                 total += 1
                 if has_cn_status or not has_en_status:
                     st = str(row.get("状态") or "").strip()
-                    if st in ("已完成", "完成", "SUCCESS", "成功"):
+                    st_up = st.upper()
+                    if st in _CN_SUCCESS_VALUES or st_up in _CN_SUCCESS_VALUES:
                         success += 1
-                    elif st in ("失败", "FAILED", "部分完成", "PARTIAL"):
+                    elif st in _CN_FAILED_VALUES or st_up in _CN_FAILED_VALUES:
                         failed += 1
-                    elif st in ("进行中", "RUNNING"):
+                    elif st in _CN_RUNNING_VALUES or st_up in _CN_RUNNING_VALUES:
                         running += 1
-                    elif st in ("跳过", "SKIPPED"):
+                    elif st in _CN_SKIPPED_VALUES or st_up in _CN_SKIPPED_VALUES:
                         skipped += 1
-                        if _classify_cn_skip(row) == "skipped_done":
-                            skipped_done += 1
-                        else:
+                        if st == "冷却中" or st_up == "COOLDOWN" or _classify_cn_skip(row) == "skipped_other":
                             skipped_other += 1
+                        else:
+                            skipped_done += 1
                     else:
                         pending += 1
                 else:
-                    bucket = _classify_english_status(row, check_date, strict_date=bool(target_date))
+                    bucket = _classify_english_status(
+                        row, check_date, strict_date=bool(target_date), is_daily_csv=is_daily_csv
+                    )
                     if bucket == "success":
                         success += 1
                     elif bucket == "failed":
@@ -391,6 +413,7 @@ def summarize_project_csv(
 
     return {
         "total": total,
+        "raw_total": raw_total,
         "success": success,
         "failed": failed,
         "running": running,
@@ -678,19 +701,17 @@ def build_daily_report(
             status = "PENDING"
 
         # 统一 4 态口径供前端使用: running | error | completed | pending
+        all_done_clean = p_total > 0 and p_done == p_total and p_failed == 0 and p_pending == 0 and p_running == 0
         if is_active_now:
             ui_status = "running"
+        elif all_done_clean or (p_total == 0 and raw_status == "SUCCESS"):
+            ui_status = "completed"
         elif (
-            raw_status in ("FAILED", "ERROR", "TIMEOUT")
-            or (raw_status == "STOPPED" and not (p_total > 0 and p_done == p_total and p_failed == 0))
+            raw_status in ("FAILED", "ERROR", "TIMEOUT", "STOPPED")
             or p_failed > 0
             or status in ("FAILED", "ERROR", "TIMEOUT", "PARTIAL")
         ):
             ui_status = "error"
-        elif (p_total > 0 and p_done == p_total and p_failed == 0 and p_pending == 0 and p_running == 0) or (
-            p_total == 0 and raw_status == "SUCCESS"
-        ):
-            ui_status = "completed"
         else:
             ui_status = "pending"
 
@@ -1012,15 +1033,20 @@ def read_sanitized_daily_accounts(
             norm_status = "pending"
             if has_cn_status or not has_en_status:
                 raw_status = str(row.get("状态") or "").strip()
-                if raw_status in ("已完成", "完成", "SUCCESS", "成功"):
+                raw_up = raw_status.upper()
+                if raw_status in _CN_SUCCESS_VALUES or raw_up in _CN_SUCCESS_VALUES:
                     norm_status = "completed"
-                elif raw_status in ("失败", "FAILED", "部分完成", "PARTIAL"):
+                elif raw_status in _CN_FAILED_VALUES or raw_up in _CN_FAILED_VALUES:
                     norm_status = "failed"
-                elif raw_status in ("进行中", "RUNNING"):
+                elif raw_status in _CN_RUNNING_VALUES or raw_up in _CN_RUNNING_VALUES:
                     norm_status = "running"
-                elif raw_status in ("跳过", "SKIPPED"):
-                    norm_status = _classify_cn_skip(row)
-                elif raw_status in ("", "待跑", "待执行", "PENDING"):
+                elif raw_status in _CN_SKIPPED_VALUES or raw_up in _CN_SKIPPED_VALUES:
+                    norm_status = (
+                        "skipped_other"
+                        if (raw_status == "冷却中" or raw_up == "COOLDOWN")
+                        else _classify_cn_skip(row)
+                    )
+                elif raw_status in ("", "待跑", "待执行", "PENDING") or raw_up == "PENDING":
                     norm_status = "pending"
                 else:
                     norm_status = "unverified" if source == "accounts_fallback" else "pending"

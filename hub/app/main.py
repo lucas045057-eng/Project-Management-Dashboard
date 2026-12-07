@@ -118,7 +118,7 @@ async def optional_password_middleware(request: Request, call_next):
                 return JSONResponse(status_code=403, content={"detail": "禁止跨协议写请求"})
 
     if (
-        path in {"/", "/manifest.json", "/api/health", "/api/auth/status", "/api/auth/login", "/api/auth/logout"}
+        path in {"/", "/manifest.json", "/api/health", "/api/auth/status", "/api/auth/login"}
         or path.startswith("/static/")
     ):
         resp = await call_next(request)

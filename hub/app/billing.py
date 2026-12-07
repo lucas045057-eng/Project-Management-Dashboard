@@ -83,23 +83,77 @@ def classify_network_gas_type(network: str) -> Literal["mainnet", "testnet", "no
     return "mainnet"
 
 
+_SAFE_SOURCE_KEY_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def _safe_child_dir(parent: Path, child_name: str) -> Path | None:
+    if not child_name or not _SAFE_SOURCE_KEY_RE.fullmatch(child_name):
+        return None
+    if not parent.is_dir():
+        return None
+    cand = parent / child_name
+    if not cand.exists() or not cand.is_dir() or cand.is_symlink():
+        return None
+    try:
+        base_res = parent.resolve(strict=True)
+        cand_res = cand.resolve(strict=True)
+        cand_res.relative_to(base_res)
+    except (OSError, ValueError):
+        return None
+    return cand_res
+
+
+def _resolve_af_project_dirs(root_dir: Path, source_key: str) -> tuple[Path | None, Path | None]:
+    """同时兼容平铺单机布局与 Win+Mac 原子发布布局 (current/projects + shared/projects)。"""
+    key = str(source_key or "").strip()
+    if not key or not _SAFE_SOURCE_KEY_RE.fullmatch(key):
+        return None, None
+
+    cur_base = autofactory._current_dir(root_dir)
+    proj_dir = _safe_child_dir(cur_base / "projects", key)
+    if proj_dir is None:
+        proj_dir = _safe_child_dir(root_dir / "projects", key)
+
+    data_dir: Path | None = None
+    data_bases: list[Path] = []
+    shared_env = os.environ.get("AUTO_FACTORY_SHARED_DIR", "").strip()
+    if shared_env:
+        data_bases.append(Path(shared_env).expanduser())
+    if (root_dir / "shared").is_dir():
+        data_bases.append(root_dir / "shared")
+    if cur_base != root_dir:
+        data_bases.append(cur_base)
+    data_bases.append(root_dir)
+
+    for base in data_bases:
+        pdir = _safe_child_dir(base / "projects", key)
+        if pdir is None:
+            continue
+        ddir = _safe_child_dir(pdir, "data")
+        if ddir is not None:
+            data_dir = ddir
+            break
+
+    return proj_dir, data_dir
+
+
 def _detect_af_project_profile(source_key: str) -> tuple[str, str, bool]:
     """根据业务源码与脱敏模板自动识别 (network, gas_symbol, has_tx_table)，绝不读取真实 config/ 凭证。"""
     key = str(source_key or "").strip()
     root_dir = autofactory.AUTO_FACTORY_ROOT
-    cache_key = (str(root_dir), key)
+    shared_env = os.environ.get("AUTO_FACTORY_SHARED_DIR", "").strip()
+    cache_key = (f"{root_dir}|{shared_env}", key)
     now_ts = time.monotonic()
     cached = _AF_DETECT_CACHE.get(cache_key)
     if cached and (now_ts - cached[0]) < 30.0:
         return cached[1]
 
-    proj_dir = root_dir / "projects" / key
+    proj_dir, data_dir = _resolve_af_project_dirs(root_dir, key)
     has_tx_table = False
-    data_dir = proj_dir / "data"
-    if data_dir.is_dir():
+    if data_dir is not None and data_dir.is_dir():
         csv_checks: list[Path] = [data_dir / "accounts.csv"]
         daily_dir = data_dir / "daily"
-        if daily_dir.is_dir():
+        if daily_dir.is_dir() and not daily_dir.is_symlink():
             dfiles = sorted(daily_dir.glob("daily_tasks_*.csv"))
             if dfiles:
                 csv_checks.append(dfiles[-1])
@@ -115,7 +169,7 @@ def _detect_af_project_profile(source_key: str) -> tuple[str, str, bool]:
             except Exception:
                 pass
 
-    if not proj_dir.is_dir():
+    if proj_dir is None or not proj_dir.is_dir():
         result = ("BSC", "BNB", has_tx_table)
         _AF_DETECT_CACHE[cache_key] = (now_ts, result)
         return result
@@ -937,7 +991,7 @@ def _build_billing_state(
     from app import billing_rpc
 
     settings_map = database.get_settings()
-    auto_gas_enabled = str(settings_map.get("billing_auto_gas_sync_enabled") or "true").strip().lower() == "true"
+    auto_gas_enabled = str(settings_map.get("billing_auto_gas_sync_enabled") or "false").strip().lower() == "true"
     try:
         raw_gas_mins = int(settings_map.get("billing_auto_gas_sync_minutes") or "720")
     except ValueError:

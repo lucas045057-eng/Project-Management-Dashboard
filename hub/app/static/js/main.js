@@ -699,12 +699,15 @@ function attachEvents() {
       try {
         const pidAttr = actionEl.getAttribute("data-project-id");
         const preservePid = pidAttr ? Number(pidAttr) : null;
+        const dateVal = document.getElementById("bilValDate")?.value || "";
+        const todayUtc = new Date().toISOString().slice(0, 10);
+        const effUtc = dateVal === todayUtc ? new Date().toISOString().slice(0, 19) + "Z" : dateVal;
         const payload = {
           project_id: preservePid,
           category: document.getElementById("bilValCategory")?.value.trim() || "",
           scope_id: document.getElementById("bilValScope")?.value.trim() || "",
           label: document.getElementById("bilValLabel")?.value.trim() || "",
-          effective_at: document.getElementById("bilValDate")?.value || "",
+          effective_at: effUtc,
           quantity: document.getElementById("bilValQty")?.value,
           unit_price: document.getElementById("bilValPrice")?.value,
           currency: document.getElementById("bilValCurr")?.value || "USD",

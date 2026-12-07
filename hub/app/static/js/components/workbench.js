@@ -58,6 +58,7 @@ function renderHeaderHtml(p) {
   const isToday = Boolean(store.af?.is_today) && !store.dateSwitching;
   const writeEnabled = Boolean(store.af?.write_enabled) && !store.dateSwitching;
   const configWritable = Boolean(store.af?.config_writable) && !store.dateSwitching;
+  const atomicWarn = Boolean(store.af?.config_atomic_warning);
   const busy = store.busyTasks.has(p.id);
   const bjTime = p.shanghai_time ? String(p.shanghai_time).replace(" (次日)", "+1") : utcToBeijing(p.utc_time);
 
@@ -70,7 +71,7 @@ function renderHeaderHtml(p) {
         <span class="badge mono" title="UTC ${escapeHtml(p.utc_time)} · 北京 ${escapeHtml(bjTime)}">北京 ${escapeHtml(bjTime)}</span>
         ${
           isToday
-            ? `<label class="switch" title="${configWritable ? "启用/暂停每日自动调度" : "双机只读发布目录不可在此开关"}">
+            ? `<label class="switch" title="${!configWritable ? "双机只读发布目录不可在此开关" : atomicWarn ? "热切换每日自动调度（下次从 Windows 发版将被覆盖）" : "启用/暂停每日自动调度"}">
                 <input type="checkbox" id="wbEnableSwitch" ${p.enabled && !p.archived ? "checked" : ""} ${!configWritable || p.archived ? "disabled" : ""} />
                 <span>自动调度</span>
               </label>`

@@ -90,6 +90,7 @@ class AfStructuredRun(BaseModel):
     workers: int | None = Field(default=None, ge=1, le=64)
     force_flag: bool | None = None
     snapshot_version: str | None = None
+    extra_tokens: list[str] | None = None
 
 
 class AfRunRequest(BaseModel):

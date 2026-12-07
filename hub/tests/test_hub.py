@@ -901,3 +901,178 @@ def test_state_file_lock_timeout_raises_conflict_without_unlock(tmp_path: Path, 
         import fcntl
 
         assert fcntl.LOCK_UN not in calls
+
+
+def test_logout_requires_authentication_to_bump_epoch(client: TestClient):
+    assert client.put("/api/settings", json={"panel_password": "secret123"}).status_code == 200
+    assert client.post("/api/auth/login", json={"password": "secret123"}).status_code == 200
+    valid_cookie = client.cookies.get("hub_auth")
+    assert valid_cookie
+
+    # Unauthenticated logout (no cookie, no header) MUST be rejected with 401 and MUST NOT evict valid session
+    client.cookies.clear()
+    assert client.post("/api/auth/logout").status_code == 401
+    assert client.get("/api/dashboard", cookies={"hub_auth": valid_cookie}).status_code == 200
+
+    # Authenticated logout succeeds and revokes old cookie
+    assert client.post("/api/auth/logout", cookies={"hub_auth": valid_cookie}).status_code == 200
+    assert client.get("/api/dashboard", cookies={"hub_auth": valid_cookie}).status_code == 401
+
+
+def test_daily_metrics_wide_cn_whitelist_raw_total_and_daily_en_status(tmp_path: Path):
+    import sys
+
+    repo_root = Path(__file__).resolve().parents[2]
+    if str(repo_root) not in sys.path:
+        sys.path.insert(0, str(repo_root))
+    from factory_lib.daily_metrics import parse_range_filter_from_args, read_sanitized_daily_accounts, summarize_project_csv
+
+    # 1. Wide CN status values + raw_total with range filter
+    cn_csv = tmp_path / "daily_tasks_2026-12-07.csv"
+    cn_csv.write_text(
+        "序号,钱包摘要,状态\n"
+        "1,0x1111..aaaa,已签到\n"
+        "2,0x2222..bbbb,异常\n"
+        "3,0x3333..cccc,冷却中\n"
+        "4,0x4444..dddd,DONE\n",
+        encoding="utf-8-sig",
+    )
+    rf = parse_range_filter_from_args("--range 1-3")
+    sm = summarize_project_csv(cn_csv, target_date="2026-12-07", range_filter=rf)
+    assert sm is not None
+    assert sm["raw_total"] == 4
+    assert sm["total"] == 3
+    assert sm["success"] == 1
+    assert sm["failed"] == 1
+    assert sm["skipped_other"] == 1
+
+    # 2. English daily CSV allows dateless DONE/FAILED/SKIPPED while accounts.csv stays strict
+    en_daily = tmp_path / "daily_tasks_2026-12-07_en.csv"
+    en_daily.write_text(
+        "Index,Status\n1,DONE\n2,FAILED\n3,SKIPPED\n",
+        encoding="utf-8-sig",
+    )
+    sm_en_daily = summarize_project_csv(en_daily, target_date="2026-12-07")
+    assert sm_en_daily is not None
+    assert sm_en_daily["success"] == 1
+    assert sm_en_daily["failed"] == 1
+    assert sm_en_daily["skipped"] == 1
+
+    en_accounts = tmp_path / "accounts.csv"
+    en_accounts.write_text("Index,Status\n1,DONE\n2,DONE_2026-12-07\n", encoding="utf-8-sig")
+    sm_en_acc = summarize_project_csv(en_accounts, target_date="2026-12-07")
+    assert sm_en_acc is not None
+    assert sm_en_acc["success"] == 1
+    assert sm_en_acc["pending"] == 1
+
+    # 3. read_sanitized_daily_accounts matches wide CN whitelist
+    ws = tmp_path / "ws"
+    ddir = ws / "projects" / "CnProj" / "data" / "daily"
+    ddir.mkdir(parents=True)
+    (ddir / "daily_tasks_2026-12-07.csv").write_text(cn_csv.read_text(encoding="utf-8-sig"), encoding="utf-8-sig")
+    acct = read_sanitized_daily_accounts(ws, "CnProj", "2026-12-07", is_today=True)
+    assert acct["summary"]["completed"] == 2
+    assert acct["summary"]["failed"] == 1
+    assert acct["summary"]["skipped_other"] == 1
+
+    # 4. 100% completed daily CSV must render ui_status='completed' even if stale raw_status was FAILED
+    from factory_lib.daily_metrics import build_daily_report
+
+    ok_dir = ws / "projects" / "AllDone" / "data" / "daily"
+    ok_dir.mkdir(parents=True)
+    (ok_dir / "daily_tasks_2026-12-07.csv").write_text(
+        "序号,钱包摘要,状态\n1,0x1111..aaaa,已完成\n2,0x2222..bbbb,完成\n",
+        encoding="utf-8-sig",
+    )
+    rep_ok = build_daily_report(
+        root_dir=ws,
+        tasks=[{"id": "AllDone", "name": "AllDone", "enabled": True, "type": "python", "entry": "projects/AllDone/main.py"}],
+        daily_state={"utc_date": "2026-12-07", "runs": {"AllDone": {"status": "FAILED"}}},
+        utc_date="2026-12-07",
+    )
+    assert rep_ok["projects"][0]["status"] == "SUCCESS"
+    assert rep_ok["projects"][0]["ui_status"] == "completed"
+
+
+def test_af_cli_split_js_multi_range_custom_flag_and_optional_action(tmp_path: Path):
+    from app import af_cli
+
+    # 1. Split JS project (index.js + app/workflow.js) discovers all actions & multi-range & declared custom flags
+    js_dir = tmp_path / "projects" / "SplitJs"
+    (js_dir / "app").mkdir(parents=True)
+    (js_dir / "index.js").write_text(
+        'const { AccountLedgerStore } = require("./core/accountStore");\n'
+        'if (a === "--auto" || a === "--once") {}\n'
+        'if (a === "--action") {}\n'
+        'if (a === "--range") {}\n'
+        'if (a === "--workers") {}\n'
+        'if (a === "--proxy-mode") {}\n',
+        encoding="utf-8",
+    )
+    (js_dir / "app" / "workflow.js").write_text(
+        'if (action === "preflight") return;\n'
+        'if (action === "query") return;\n'
+        'if (action === "force") return;\n'
+        'if (action === "invite") return;\n',
+        encoding="utf-8",
+    )
+    spec = af_cli.inspect_task_cli(
+        tmp_path,
+        {"id": "SplitJs", "type": "node", "entry": "projects/SplitJs/index.js", "args": "--auto --action daily"},
+    )
+    act_vals = [a["value"] for a in spec["actions"]]
+    assert {"daily", "preflight", "query", "force", "invite"}.issubset(set(act_vals))
+    assert spec["supports_multi_range"] is True
+    assert "--proxy-mode" in spec["allowed_custom_flags"]
+
+    parsed_ok = af_cli.parse_override_args_strict(spec, "--action query --range 1,3 --proxy-mode dynamic")
+    built_ok = af_cli.build_structured_args(spec, "--auto --action daily", parsed_ok)
+    assert "--action query" in built_ok["args_str"]
+    assert "--range 1,3" in built_ok["args_str"]
+    assert "--proxy-mode dynamic" in built_ok["args_str"]
+
+    with pytest.raises(ValueError):
+        af_cli.parse_override_args_strict(spec, "--undeclared-evil 1")
+
+    # 2. Shipped demo_hello must recognize multi-range (e.g. 1,3)
+    repo_root = Path(__file__).resolve().parents[2]
+    demo_spec = af_cli.inspect_task_cli(
+        repo_root,
+        {"id": "demo_hello", "type": "python", "entry": "projects/demo_hello/main.py", "args": "--auto --action daily"},
+    )
+    assert demo_spec["supports_multi_range"] is True
+    built_demo = af_cli.build_structured_args(demo_spec, "--auto --action daily", {"account_indices": [1, 3]})
+    assert "--range 1,3" in built_demo["args_str"]
+
+    # 3. Minimal script without --action must NOT have --action daily forced
+    min_dir = tmp_path / "projects" / "MinimalJs"
+    min_dir.mkdir(parents=True)
+    (min_dir / "index.js").write_text('if (process.argv.includes("--once")) console.log("ok");\n', encoding="utf-8")
+    min_spec = af_cli.inspect_task_cli(
+        tmp_path,
+        {"id": "MinimalJs", "type": "node", "entry": "projects/MinimalJs/index.js", "args": "--once"},
+    )
+    assert min_spec["supports_action"] is False
+    built_min = af_cli.build_structured_args(min_spec, "--once", {})
+    assert "--action" not in built_min["argv"]
+
+
+def test_atomic_symlink_config_writable_by_default_and_opt_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import os
+    from app import autofactory
+
+    target_rel = tmp_path / "releases" / "r1"
+    target_rel.mkdir(parents=True)
+    link_cur = tmp_path / "current"
+    try:
+        os.symlink(target_rel, link_cur, target_is_directory=True)
+    except OSError:
+        link_cur.mkdir(parents=True)
+        orig_is_symlink = Path.is_symlink
+        monkeypatch.setattr(Path, "is_symlink", lambda self: True if self == link_cur else orig_is_symlink(self))
+
+    monkeypatch.delenv("AUTO_FACTORY_READONLY_ATOMIC_CONFIG", raising=False)
+    assert autofactory._is_config_writable(tmp_path) is True
+
+    monkeypatch.setenv("AUTO_FACTORY_READONLY_ATOMIC_CONFIG", "true")
+    assert autofactory._is_config_writable(tmp_path) is False

@@ -18,8 +18,21 @@ _SUPPORTED_ACTIONS_RE = re.compile(
     re.S,
 )
 _QUOTED_STR_RE = re.compile(r"""['"]([A-Za-z0-9_\-]+)['"]""")
-_ACT_BRANCH_EQ_RE = re.compile(r"""\b(?:if|elif)\s+act\s*==\s*['"]([A-Za-z0-9_\-]+)['"]""")
-_ACT_BRANCH_IN_RE = re.compile(r"""\b(?:if|elif)\s+act\s+in\s*\(([^)]+)\)""")
+_ACT_BRANCH_EQ_RE = re.compile(r"""\b(?:if|elif)\s+(?:act|action)\s*==\s*['"]([A-Za-z0-9_\-]+)['"]""")
+_ACT_BRANCH_IN_RE = re.compile(r"""\b(?:if|elif)\s+(?:act|action)\s+in\s*\(([^)]+)\)""")
+_JS_ACT_BRANCH_RE = re.compile(r"""\b(?:act|action)\s*===?\s*['"]([A-Za-z0-9_\-]+)['"]""")
+_DECLARED_LONG_FLAG_RE = re.compile(r"""['"](--[A-Za-z][A-Za-z0-9_-]{1,48})['"]""")
+_CUSTOM_FLAG_RE = re.compile(r"^--[A-Za-z][A-Za-z0-9_-]{1,48}$")
+_SAFE_CUSTOM_VAL_RE = re.compile(r"^[^\x00-\x1f\x7f]{1,200}$")
+_CORE_CLI_FLAGS = frozenset({"--auto", "--once", "--action", "--range", "--workers", "--threads", "--force"})
+_AUX_SOURCE_REL_PATHS = (
+    "app/workflow.py",
+    "app/workflow.js",
+    "app/cli.py",
+    "app/cli.js",
+    "ui/menu.py",
+    "ui/menu.js",
+)
 
 _ACTION_LABELS: dict[str, str] = {
     "daily": "daily — 日常任务（默认定时流程）",
@@ -135,11 +148,7 @@ def _extract_static_actions(text: str) -> list[str]:
     if not raw_actions:
         m_sup = _SUPPORTED_ACTIONS_RE.search(text)
         if m_sup:
-            raw_actions = [
-                a
-                for a in _QUOTED_STR_RE.findall(m_sup.group(1))
-                if a not in ("self", "revisit", "guild_status_all")
-            ]
+            raw_actions = list(_QUOTED_STR_RE.findall(m_sup.group(1)))
     if not raw_actions:
         main_idx = text.find("def main(")
         cli_body = text[main_idx:] if main_idx >= 0 else text
@@ -149,10 +158,12 @@ def _extract_static_actions(text: str) -> list[str]:
         for m in _ACT_BRANCH_IN_RE.finditer(cli_body):
             for val in _QUOTED_STR_RE.findall(m.group(1)):
                 hits.append((m.start(), val))
+        for m in _JS_ACT_BRANCH_RE.finditer(text):
+            hits.append((m.start(), m.group(1)))
         hits.sort(key=lambda x: x[0])
         seen: set[str] = set()
         for _, act in hits:
-            if act not in seen and act not in ("self", "revisit", "guild_status_all"):
+            if act not in seen:
                 seen.add(act)
                 raw_actions.append(act)
     if "daily" in raw_actions:
@@ -160,10 +171,25 @@ def _extract_static_actions(text: str) -> list[str]:
     return raw_actions
 
 
+def _extract_declared_custom_flags(text: str, manifest_data: Mapping[str, Any]) -> list[str]:
+    found: set[str] = set()
+    for m in _DECLARED_LONG_FLAG_RE.finditer(text or ""):
+        flag = m.group(1)
+        if flag not in _CORE_CLI_FLAGS and _CUSTOM_FLAG_RE.fullmatch(flag):
+            found.add(flag)
+    raw_extra = manifest_data.get("extra_flags")
+    if isinstance(raw_extra, list):
+        for item in raw_extra:
+            flag = str(item or "").strip()
+            if flag not in _CORE_CLI_FLAGS and _CUSTOM_FLAG_RE.fullmatch(flag):
+                found.add(flag)
+    return sorted(found)
+
+
 def inspect_task_cli(root: Path, task: Mapping[str, Any]) -> dict[str, Any]:
     """
     纯静态、安全地探测已登记项目的 CLI 能力与默认参数（绝不导入 panel_server 或读取 config/）。
-    校验 projects/<id> 与入口/manifest 路径均位于允许目录内，防范符号链接与 Windows Junction 逃逸。
+    校验 projects/<id> 与入口/拆分业务模块/manifest 路径均位于允许目录内，防范符号链接与 Windows Junction 逃逸。
     """
     tid = str(task.get("id") or "").strip()
     if not tid or not SAFE_TASK_ID_RE.fullmatch(tid):
@@ -181,6 +207,19 @@ def inspect_task_cli(root: Path, task: Mapping[str, Any]) -> dict[str, Any]:
     text = ""
     if entry_path.is_file():
         text = entry_path.read_text(encoding="utf-8", errors="ignore")
+
+    aux_texts: list[str] = []
+    for rel_aux in _AUX_SOURCE_REL_PATHS:
+        cand_aux = proj_dir / rel_aux
+        if not cand_aux.exists() or cand_aux.is_symlink():
+            continue
+        try:
+            safe_aux = _safe_resolve_inside(cand_aux, proj_dir)
+            if safe_aux.is_file() and safe_aux != entry_path:
+                aux_texts.append(safe_aux.read_text(encoding="utf-8", errors="ignore"))
+        except (OSError, ValueError):
+            continue
+    combined_text = "\n".join([t for t in (text, *aux_texts) if t])
 
     runner_type = str(task.get("type") or "python").strip().lower()
     raw_args = str(task.get("args") or "").strip()
@@ -202,7 +241,8 @@ def inspect_task_cli(root: Path, task: Mapping[str, Any]) -> dict[str, Any]:
     actions_out: list[dict[str, str]] = []
     seen_acts: set[str] = set()
     raw_manifest_actions = manifest_data.get("actions")
-    if isinstance(raw_manifest_actions, list) and raw_manifest_actions:
+    has_manifest_actions = isinstance(raw_manifest_actions, list) and len(raw_manifest_actions) > 0
+    if has_manifest_actions:
         for item in raw_manifest_actions:
             if not isinstance(item, Mapping):
                 continue
@@ -213,27 +253,48 @@ def inspect_task_cli(root: Path, task: Mapping[str, Any]) -> dict[str, Any]:
             lbl = str(item.get("label") or _ACTION_LABELS.get(val, val)).strip()
             actions_out.append({"value": val, "label": lbl[:160]})
     else:
-        for act in _extract_static_actions(text):
+        extracted = _extract_static_actions(combined_text)
+        if not extracted and "--action" in combined_text and ("workflow" in combined_text or "accountStore" in combined_text):
+            extracted = ["daily", "query", "force", "preflight"]
+        for act in extracted:
             if act not in seen_acts and SAFE_TASK_ID_RE.fullmatch(act):
                 seen_acts.add(act)
                 actions_out.append({"value": act, "label": _ACTION_LABELS.get(act, f"{act} — 项目流程")})
 
     # 若默认 args 中指定了自定义 action，确保它在可选列表内
     defaults_pre = parse_args_defaults(raw_args)
-    if defaults_pre["action"] and defaults_pre["action"] not in seen_acts and SAFE_TASK_ID_RE.fullmatch(defaults_pre["action"]):
+    has_explicit_default_action = any(
+        t == "--action" or t.startswith("--action=") for t in default_tokens
+    )
+    if (
+        (has_explicit_default_action or actions_out)
+        and defaults_pre["action"]
+        and defaults_pre["action"] not in seen_acts
+        and SAFE_TASK_ID_RE.fullmatch(defaults_pre["action"])
+    ):
         val = defaults_pre["action"]
         seen_acts.add(val)
         actions_out.insert(0, {"value": val, "label": _ACTION_LABELS.get(val, f"{val} — 默认流程")})
 
+    supports_action = (
+        bool(manifest_data["supports_action"])
+        if "supports_action" in manifest_data
+        else bool(
+            has_manifest_actions
+            or "--action" in combined_text
+            or has_explicit_default_action
+            or len(actions_out) > 0
+        )
+    )
     if not actions_out:
         actions_out.append({"value": "daily", "label": _ACTION_LABELS["daily"]})
 
     # auto_flag 优先采信默认 args 或源码真实声明，修复 Node 项目实际用 --auto 被误判成 --once 的问题
     manifest_auto = str(manifest_data.get("auto_flag") or "").strip()
-    detected_auto = _detect_auto_flag(runner_type, text, default_tokens)
+    detected_auto = _detect_auto_flag(runner_type, combined_text, default_tokens)
     if defaults_pre["auto_flag"]:
         auto_flag = defaults_pre["auto_flag"]
-    elif manifest_auto in ("--auto", "--once") and (manifest_auto in text or not text):
+    elif manifest_auto in ("--auto", "--once") and (manifest_auto in combined_text or not combined_text):
         auto_flag = manifest_auto
     else:
         auto_flag = detected_auto or (manifest_auto if manifest_auto in ("--auto", "--once") else "")
@@ -242,13 +303,26 @@ def inspect_task_cli(root: Path, task: Mapping[str, Any]) -> dict[str, Any]:
     if workers_flag not in ("--workers", "--threads", ""):
         workers_flag = ""
     if not workers_flag:
-        if "--workers" in text or "--workers" in default_tokens:
+        if "--workers" in combined_text or "--workers" in default_tokens:
             workers_flag = "--workers"
-        elif "--threads" in text or "--threads" in default_tokens:
+        elif "--threads" in combined_text or "--threads" in default_tokens:
             workers_flag = "--threads"
 
     supports_range = bool(manifest_data["supports_range"]) if "supports_range" in manifest_data else (
-        ("--range" in text or "--range" in default_tokens) if text else False
+        ("--range" in combined_text or "--range" in default_tokens) if combined_text else False
+    )
+    has_standard_range_helper = any(
+        tok in combined_text
+        for tok in (
+            "parse_account_range",
+            "parseRange",
+            "parseRangeSpec",
+            "_parse_range",
+            "AccountLedgerStore",
+            "storage_account",
+            'split(",")',
+            "split(',')",
+        )
     )
     supports_multi_range = (
         bool(manifest_data["supports_multi_range"])
@@ -256,18 +330,17 @@ def inspect_task_cli(root: Path, task: Mapping[str, Any]) -> dict[str, Any]:
         else bool(
             supports_range
             and (
-                "parse_account_range" in text
-                or "parseRange" in text
-                or "parseRangeSpec" in text
-                or re.search(r"\d+(?:-\d+)?,\d+(?:-\d+)?", text) is not None
+                has_standard_range_helper
+                or re.search(r"\d+(?:-\d+)?,\d+(?:-\d+)?", combined_text) is not None
             )
         )
     )
     supports_force = (
         bool(manifest_data["supports_force"])
         if "supports_force" in manifest_data
-        else ("--force" in text or "--force" in default_tokens)
+        else ("--force" in combined_text or "--force" in default_tokens)
     )
+    allowed_custom_flags = _extract_declared_custom_flags(combined_text, manifest_data)
 
     defaults = parse_args_defaults(raw_args, workers_flag=workers_flag or "--workers")
     defaults.pop("tokens", None)
@@ -277,9 +350,11 @@ def inspect_task_cli(root: Path, task: Mapping[str, Any]) -> dict[str, Any]:
         "type": runner_type,
         "auto_flag": auto_flag,
         "workers_flag": workers_flag,
+        "supports_action": supports_action,
         "supports_range": supports_range,
         "supports_multi_range": supports_multi_range,
         "supports_force": supports_force,
+        "allowed_custom_flags": allowed_custom_flags,
         "actions": actions_out,
         "defaults": defaults,
     }
@@ -375,10 +450,16 @@ def build_structured_args(
         if isinstance(a, Mapping)
     }
     workers_flag = str(cli_spec.get("workers_flag") or "").strip()
+    supports_action = bool(cli_spec.get("supports_action", True))
     supports_range = bool(cli_spec.get("supports_range"))
     supports_multi_range = bool(cli_spec.get("supports_multi_range"))
     supports_force = bool(cli_spec.get("supports_force"))
     auto_flag = str(cli_spec.get("auto_flag") or "").strip()
+    allowed_custom_flags = {
+        str(f).strip()
+        for f in (cli_spec.get("allowed_custom_flags") or [])
+        if _CUSTOM_FLAG_RE.fullmatch(str(f).strip())
+    }
 
     # 解析用户覆盖项
     action = structured.get("action")
@@ -461,8 +542,9 @@ def build_structured_args(
     if auto_flag and not has_auto:
         out_tokens.insert(0, auto_flag)
 
-    chosen_action = action if action is not None else default_info["action"]
-    out_tokens.extend(["--action", chosen_action])
+    if supports_action or action is not None:
+        chosen_action = action if action is not None else default_info["action"]
+        out_tokens.extend(["--action", chosen_action])
 
     chosen_range = final_range if final_range is not None else (default_info["range"] if supports_range else None)
     if supports_range and chosen_range:
@@ -476,6 +558,35 @@ def build_structured_args(
     if supports_force and chosen_force:
         out_tokens.append("--force")
 
+    extra_tokens = structured.get("extra_tokens")
+    if extra_tokens is not None:
+        if not isinstance(extra_tokens, Sequence) or isinstance(extra_tokens, (str, bytes)):
+            raise ValueError("extra_tokens 必须为字符串数组")
+        ei = 0
+        et_list = [str(x) for x in extra_tokens]
+        while ei < len(et_list):
+            etok = et_list[ei].strip()
+            if "=" in etok and etok.startswith("--"):
+                f_name, f_val = etok.split("=", 1)
+                if f_name not in allowed_custom_flags:
+                    raise ValueError(f"不允许未在项目脚本声明的运行参数: {f_name!r}")
+                if not _SAFE_CUSTOM_VAL_RE.fullmatch(f_val):
+                    raise ValueError(f"参数 {f_name} 的取值包含非法字符")
+                out_tokens.append(f"{f_name}={f_val}")
+            elif etok.startswith("--"):
+                if etok not in allowed_custom_flags:
+                    raise ValueError(f"不允许未在项目脚本声明的运行参数: {etok!r}")
+                out_tokens.append(etok)
+                if ei + 1 < len(et_list) and not et_list[ei + 1].startswith("-"):
+                    nxt_val = et_list[ei + 1].strip()
+                    if not _SAFE_CUSTOM_VAL_RE.fullmatch(nxt_val):
+                        raise ValueError(f"参数 {etok} 的取值包含非法字符")
+                    out_tokens.append(nxt_val)
+                    ei += 1
+            else:
+                raise ValueError(f"不允许孤立位置参数: {etok!r}")
+            ei += 1
+
     args_str = shlex.join(out_tokens)
     return {
         "argv": out_tokens,
@@ -487,7 +598,7 @@ def build_structured_args(
 def parse_override_args_strict(cli_spec: Mapping[str, Any], override_str: str) -> dict[str, Any]:
     """
     将客户端传入的 override_args 严格解析为结构化参数字典；
-    拒绝任何未在白名单能力内的标志、重复覆盖或孤立位置参数。
+    允许项目脚本/manifest 中明确声明的自定义 `--flag`，拒绝未声明标志与孤立位置参数。
     """
     raw = str(override_str or "").strip()
     if not raw:
@@ -499,7 +610,13 @@ def parse_override_args_strict(cli_spec: Mapping[str, Any], override_str: str) -
 
     workers_flag = str(cli_spec.get("workers_flag") or "").strip()
     auto_flag = str(cli_spec.get("auto_flag") or "").strip()
+    allowed_custom_flags = {
+        str(f).strip()
+        for f in (cli_spec.get("allowed_custom_flags") or [])
+        if _CUSTOM_FLAG_RE.fullmatch(str(f).strip())
+    }
     structured: dict[str, Any] = {}
+    extra_tokens: list[str] = []
     i = 0
     while i < len(tokens):
         tok = tokens[i]
@@ -539,7 +656,24 @@ def parse_override_args_strict(cli_spec: Mapping[str, Any], override_str: str) -
             if not val_raw.isdigit():
                 raise ValueError(f"workers 必须为正整数: {val_raw!r}")
             structured["workers"] = int(val_raw)
+        elif "=" in tok and tok.startswith("--"):
+            f_name, f_val = tok.split("=", 1)
+            if f_name not in allowed_custom_flags:
+                raise ValueError(f"不允许未在能力白名单内的运行参数: {tok!r}")
+            if not _SAFE_CUSTOM_VAL_RE.fullmatch(f_val):
+                raise ValueError(f"参数 {f_name} 取值非法")
+            extra_tokens.append(f"{f_name}={f_val}")
+        elif tok in allowed_custom_flags:
+            extra_tokens.append(tok)
+            if i + 1 < len(tokens) and not tokens[i + 1].startswith("-"):
+                nxt_val = tokens[i + 1]
+                if not _SAFE_CUSTOM_VAL_RE.fullmatch(nxt_val):
+                    raise ValueError(f"参数 {tok} 取值非法")
+                extra_tokens.append(nxt_val)
+                i += 1
         else:
             raise ValueError(f"不允许未在能力白名单内的运行参数: {tok!r}")
         i += 1
+    if extra_tokens:
+        structured["extra_tokens"] = extra_tokens
     return structured

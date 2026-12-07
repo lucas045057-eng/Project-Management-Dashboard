@@ -75,6 +75,7 @@ export function renderDrawer() {
   if (d.kind === "task-config") {
     const p = d.task;
     const writable = Boolean(store.af?.config_writable);
+    const atomicWarn = Boolean(store.af?.config_atomic_warning);
     const archived = Boolean(p.archived);
     panel.innerHTML = `
       <div class="drawer-header">
@@ -85,7 +86,9 @@ export function renderDrawer() {
         ${
           !writable
             ? `<div class="badge badge-warn">当前为双机只读发布目录，配置仅展示，请在 Windows 权威源编辑</div>`
-            : `<div class="muted-text">保存即提交至 projects.yaml，调度器 20 秒内热生效（保留原 Webhook）。</div>`
+            : atomicWarn
+              ? `<div class="badge badge-warn">双机发布目录热改模式：保存后 20 秒内生效，但下次从权威源发版会被覆盖，长期变更请同步回 Windows projects.yaml</div>`
+              : `<div class="muted-text">保存即提交至 projects.yaml，调度器 20 秒内热生效（保留原 Webhook）。</div>`
         }
         <div class="form-grid">
           <div class="form-field full">
@@ -171,7 +174,7 @@ export function renderDrawer() {
             <input id="stRetention" class="input tabular-nums" type="number" min="1" value="${escapeHtml(s.log_retention_days || "14")}" />
           </div>
           <div class="form-field full">
-            <label class="checkbox-label"><input id="stAutoGasEnabled" type="checkbox" ${s.billing_auto_gas_sync_enabled !== "false" ? "checked" : ""} /><span>开启真Gas项目定时自动同步</span></label>
+            <label class="checkbox-label"><input id="stAutoGasEnabled" type="checkbox" ${s.billing_auto_gas_sync_enabled === "true" ? "checked" : ""} /><span>开启真Gas项目定时自动同步（默认关闭；开启后将直连公共 RPC 查交易回执）</span></label>
             <label class="checkbox-label"><input id="stDailyEnabled" type="checkbox" ${s.daily_report_enabled === "true" ? "checked" : ""} /><span>开启每日日报推送</span></label>
             <label class="checkbox-label"><input id="stNotifyAuth" type="checkbox" ${s.notify_on_auth_expired === "true" ? "checked" : ""} /><span>独立扩展项目登录过期立即推送</span></label>
             <label class="checkbox-label"><input id="stNotifyFail" type="checkbox" ${s.notify_on_failure === "true" ? "checked" : ""} /><span>独立扩展项目失败立即推送</span></label>

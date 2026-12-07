@@ -54,16 +54,20 @@ def _load_max_concurrent_tasks(default: int = 10) -> int:
 
         return int(lib_max)
     except Exception:
-        resolver_py = config.BASE_DIR.parent / "factory_lib" / "runtime_resolver.py"
-        if resolver_py.is_file():
-            try:
-                spec = importlib.util.spec_from_file_location("_af_runtime_resolver", str(resolver_py))
-                if spec and spec.loader:
-                    mod = importlib.util.module_from_spec(spec)
-                    spec.loader.exec_module(mod)
-                    return int(getattr(mod, "MAX_CONCURRENT_TASKS", default))
-            except Exception:
-                pass
+        for resolver_py in (
+            AUTO_FACTORY_ROOT / "current" / "factory_lib" / "runtime_resolver.py",
+            AUTO_FACTORY_ROOT / "factory_lib" / "runtime_resolver.py",
+            config.BASE_DIR.parent / "factory_lib" / "runtime_resolver.py",
+        ):
+            if resolver_py.is_file():
+                try:
+                    spec = importlib.util.spec_from_file_location("_af_runtime_resolver", str(resolver_py))
+                    if spec and spec.loader:
+                        mod = importlib.util.module_from_spec(spec)
+                        spec.loader.exec_module(mod)
+                        return int(getattr(mod, "MAX_CONCURRENT_TASKS", default))
+                except Exception:
+                    pass
     return default
 
 
@@ -136,7 +140,10 @@ def _compute_yaml_etag(yaml_path: Path) -> str:
 
 
 def _is_config_writable(root: Path = AUTO_FACTORY_ROOT) -> bool:
-    return not (root / "current").is_symlink()
+    if (root / "current").is_symlink():
+        ro_flag = os.environ.get("AUTO_FACTORY_READONLY_ATOMIC_CONFIG", "false").strip().lower()
+        return ro_flag not in {"1", "true", "yes", "on"}
+    return True
 
 
 def _monitor_url_is_local(monitor_url: str = MONITOR_BASE_URL) -> bool:
@@ -482,7 +489,7 @@ def _scan_latest_run_auth_hint(root: Path, proj: Mapping[str, Any], utc_date: st
     不吐露日志原文，重跑清零后自动消警；缺可靠轮次边界的旧日志不误报。
     """
     tid = str(proj.get("id") or "").strip()
-    if not tid:
+    if not tid or not af_cli.SAFE_TASK_ID_RE.fullmatch(tid):
         return None
     failed = int(proj.get("failed") or 0)
     ui_status = str(proj.get("ui_status") or "")
@@ -691,6 +698,7 @@ def _collect_overview_local_sync(
     data["control_enabled"] = bool(remote_same_instance)
     data["write_enabled"] = bool(remote_same_instance and is_today)
     data["config_writable"] = bool(config_writable)
+    data["config_atomic_warning"] = bool((root / "current").is_symlink())
     data["config_etag"] = _compute_yaml_etag(yaml_path)
     data["utc_today"] = utc_today
     data["report_date"] = report_date
@@ -1212,11 +1220,16 @@ def update_task_config(
 
     sanitized = dict(found)
     sanitized["shanghai_time"] = pc.utc_to_shanghai_hm(sanitized["utc_time"])
+    is_atomic = (root / "current").is_symlink()
     return {
         "ok": True,
         "task": sanitized,
         "config_etag": new_etag,
-        "message": f"已保存 `{tid}` 配置，调度器将在 20 秒内热生效。",
+        "message": (
+            f"已热保存 `{tid}` 配置，调度器将在 20 秒内生效（双机发布目录提示：下次发版会被权威源覆盖，长期修改请同步至 Windows projects.yaml）。"
+            if is_atomic
+            else f"已保存 `{tid}` 配置，调度器将在 20 秒内热生效。"
+        ),
     }
 
 
