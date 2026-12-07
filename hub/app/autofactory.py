@@ -182,20 +182,23 @@ def _state_file_lock(state_file: Path):
                 break
             except OSError:
                 time.sleep(0.05)
-        yield acquired
+        if not acquired:
+            raise AfConflictError("调度状态文件正忙，请稍后重试。")
+        yield True
     finally:
-        try:
-            if os.name == "nt":
-                import msvcrt
+        if acquired:
+            try:
+                if os.name == "nt":
+                    import msvcrt
 
-                fh.seek(0)
-                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                import fcntl
+                    fh.seek(0)
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
 
-                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-        except OSError:
-            pass
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
         fh.close()
 
 

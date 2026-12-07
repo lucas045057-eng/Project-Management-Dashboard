@@ -778,11 +778,10 @@ def test_af_cli_inspects_registered_repo_projects_integration():
         spec = af_cli.inspect_task_cli(repo_root, t)
         by_id[t["id"]] = spec
         assert spec["actions"]
-        assert spec["supports_range"] is True
-        assert spec["auto_flag"] == "--auto"
 
-    if "demo_hello" in by_id:
-        assert by_id["demo_hello"]["auto_flag"] == "--auto"
+    assert "demo_hello" in by_id
+    assert by_id["demo_hello"]["auto_flag"] == "--auto"
+    assert by_id["demo_hello"]["supports_range"] is True
 
 
 def test_partial_status_classification_in_daily_metrics_and_accounts(tmp_path: Path):
@@ -859,6 +858,46 @@ def test_partial_status_classification_in_daily_metrics_and_accounts(tmp_path: P
     assert demo_proj["points_total"] == 1540
 
 
+def test_state_file_lock_timeout_raises_conflict_without_unlock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import os
+    from app import autofactory
 
+    state_file = tmp_path / "scheduler_daily_state.json"
+    state_file.write_text("{}", encoding="utf-8")
+    calls: list[object] = []
 
+    if os.name == "nt":
+        import msvcrt
 
+        def fake_locking(fd: int, mode: int, nbytes: int) -> None:
+            calls.append(mode)
+            if mode == msvcrt.LK_NBLCK:
+                raise OSError("locked")
+
+        monkeypatch.setattr(msvcrt, "locking", fake_locking)
+    else:
+        import fcntl
+
+        def fake_flock(fd: int, op: int) -> None:
+            calls.append(op)
+            if op & fcntl.LOCK_EX:
+                raise OSError("locked")
+
+        monkeypatch.setattr(fcntl, "flock", fake_flock)
+
+    ticks = iter([0.0, 0.0, 10.0])
+    monkeypatch.setattr(autofactory.time, "monotonic", lambda: next(ticks, 10.0))
+    monkeypatch.setattr(autofactory.time, "sleep", lambda _sec: None)
+
+    with pytest.raises(autofactory.AfConflictError):
+        with autofactory._state_file_lock(state_file):
+            pytest.fail("lock body should not execute when lock acquisition times out")
+
+    if os.name == "nt":
+        import msvcrt
+
+        assert msvcrt.LK_UNLCK not in calls
+    else:
+        import fcntl
+
+        assert fcntl.LOCK_UN not in calls

@@ -495,27 +495,6 @@ def _batch_rpc_get_receipts(
     return receipts, errors
 
 
-def _lookup_sync_quote(
-    conn: sqlite3.Connection,
-    *,
-    base_asset: str,
-    quote_currency: str,
-    at_utc: str,
-    price_mode: str,
-) -> tuple[int | None, billing.Decimal | None, bool]:
-    """查询严格不回落到 1970 default 种子的真实报价；返回 (quote_id, rate, used_fallback)。"""
-    row = billing._lookup_latest_quote(conn, base_asset, quote_currency, at_utc, allow_default=False)
-    if row is not None:
-        return int(row["id"]), Decimal(row["rate"]), False
-    if price_mode == "latest_fallback":
-        latest_real = billing._lookup_latest_quote(
-            conn, base_asset, quote_currency, billing.FAR_FUTURE_UTC, allow_default=False
-        )
-        if latest_real is not None:
-            return int(latest_real["id"]), Decimal(latest_real["rate"]), True
-    return None, None, False
-
-
 def sync_project_gas_from_rpc(
     *,
     project_id: int,
@@ -527,14 +506,11 @@ def sync_project_gas_from_rpc(
     cursor: int = 0,
     include_invites: bool = False,
     include_suppressed: bool = False,
-    price_mode: str = "latest_fallback",
 ) -> dict[str, Any]:
     if max_txs < 1 or max_txs > 100:
         raise HTTPException(status_code=400, detail="max_txs 必须在 1 到 100 之间")
     if cursor < 0:
         raise HTTPException(status_code=400, detail="cursor 不能为负数")
-    if price_mode not in {"latest_fallback", "strict"}:
-        raise HTTPException(status_code=400, detail="不支持的报价模式")
 
     # 1. 短读事务校验项目 & 网络
     with database.get_conn() as conn:

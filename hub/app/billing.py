@@ -258,7 +258,6 @@ class BillingGasSyncRequest(BaseModel):
     cursor: int = Field(default=0, ge=0)
     include_invites: bool = False
     include_suppressed: bool = False
-    price_mode: Literal["latest_fallback", "strict"] = "latest_fallback"
 
 
 def _utc_now() -> datetime:
@@ -1939,7 +1938,6 @@ async def sync_billing_gas(payload: BillingGasSyncRequest):
         cursor=payload.cursor,
         include_invites=payload.include_invites,
         include_suppressed=payload.include_suppressed,
-        price_mode=payload.price_mode,
     )
 
 
